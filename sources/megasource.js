@@ -22,6 +22,7 @@ const cache = new Map()
 const breaker = new Map()
 const BREAKER_LIMIT = 2
 const BREAKER_COOLDOWN = 10 * 60 * 1000
+const BREAKER_COOLDOWN_BY_SOURCE = { tx: 2 * 60 * 1000 }
 const bKey = (source, idx) => `${source}_${idx}`
 const isTripped = (source, idx) => {
   const b = breaker.get(bKey(source, idx))
@@ -31,7 +32,7 @@ const recordFail = (source, idx) => {
   const k = bKey(source, idx)
   const b = breaker.get(k) || { fails: 0, until: 0 }
   b.fails++
-  if (b.fails >= BREAKER_LIMIT) b.until = Date.now() + BREAKER_COOLDOWN
+  if (b.fails >= BREAKER_LIMIT) b.until = Date.now() + (BREAKER_COOLDOWN_BY_SOURCE[source] || BREAKER_COOLDOWN)
   breaker.set(k, b)
 }
 const recordOk = (source, idx) => breaker.delete(bKey(source, idx))
@@ -175,7 +176,7 @@ const backends = {
       const target = mediaMid || id
       let lastErr
       const UAS = ['Mozilla/5.0 (Linux; Android 13)', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'lx-music-mobile/1.9.2']
-      for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < 3; i++) {
         for (const path of [`https://api.vkeys.cn/music/tencent/song/link?mid=${encodeURIComponent(target)}&quality=${qq}`,
           `https://api.vkeys.cn/v2/music/tencent/geturl?mid=${encodeURIComponent(target)}&quality=${qq}`]) {
           try {
@@ -186,7 +187,7 @@ const backends = {
             lastErr = new Error(d?.message || 'vkeys no url')
           } catch (e) { lastErr = e }
         }
-        await new Promise(r => setTimeout(r, 350))
+        await new Promise(r => setTimeout(r, 600))
       }
       throw lastErr || new Error('vkeys failed')
     },
