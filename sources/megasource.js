@@ -15,8 +15,26 @@ const WY_COOKIE = '' // 例：'MUSIC_U=xxxx; __csrf=xxxx'
 // ===========================================================
 
 const TIMEOUT = 8000
-const CACHE_TTL = 20 * 60 * 1000
+// 不同平台直链有效期不同：vkeys/QQ 短，酷我/酷狗长
+const CACHE_TTL = { tx: 20 * 60 * 1000, wy: 60 * 60 * 1000, kw: 120 * 60 * 1000, kg: 120 * 60 * 1000 }
 const cache = new Map()
+// 后端熔断：连续失败 2 次后冷却 10 分钟，避免每次起播都等坏后端超时
+const breaker = new Map()
+const BREAKER_LIMIT = 2
+const BREAKER_COOLDOWN = 10 * 60 * 1000
+const bKey = (source, idx) => `${source}_${idx}`
+const isTripped = (source, idx) => {
+  const b = breaker.get(bKey(source, idx))
+  return !!(b && b.until > Date.now())
+}
+const recordFail = (source, idx) => {
+  const k = bKey(source, idx)
+  const b = breaker.get(k) || { fails: 0, until: 0 }
+  b.fails++
+  if (b.fails >= BREAKER_LIMIT) b.until = Date.now() + BREAKER_COOLDOWN
+  breaker.set(k, b)
+}
+const recordOk = (source, idx) => breaker.delete(bKey(source, idx))
 
 // 实测：酷我/酷狗可拿真 FLAC（magic=flac）；QQ/网易无需登录的公开后端最高只到 320k
 const QUALITY = {
@@ -33,6 +51,8 @@ const WY_LEVEL = { '128k': '128k', '320k': '320k' }
 // 允许降级，但会打日志说明降到了哪一档（自定义源沙箱没有 toast 权限，
 // 只有 App 端能看到实际链接，因此提示需要 App 侧配合）。
 const FALLBACK = {
+  master: ['master', 'hires', 'flac', '320k'],
+  hires: ['hires', 'flac', '320k'],
   flac: ['flac', '320k', '128k'],
   flac24bit: ['flac24bit', 'flac', '320k'],
   hires: ['hires', 'flac', '320k'],
@@ -90,6 +110,26 @@ const probeGet = async(url) => {
   } catch (_) { return false }
 }
 
+const probeFlac = async(url) => {
+  if (!url || BAD_URL.test(url)) return false
+  try {
+    const resp = await http(url, { method: 'GET', headers: { Range: 'bytes=0-3' }, timeout: 6000 })
+    const code = resp?.statusCode ?? resp?.status ?? 0
+    if (code !== 200 && code !== 206) return false
+    const body = resp?.body
+    if (typeof body === 'string' && body.slice(0, 4) === 'fLaC') return true
+    // 部分宿主把二进制当文本解码，头部会丢；URL 以 .flac 结尾时放行
+    if (/\.flac(\?|$)/i.test(url)) return true
+    if (typeof body === 'string') return false
+    if (body && body.byteLength >= 4 && typeof Uint8Array !== 'undefined') {
+      const u8 = new Uint8Array(body)
+      return u8[0] === 0x66 && u8[1] === 0x4c && u8[2] === 0x61 && u8[3] === 0x43
+    }
+    // 无法拿到字节时退回普通探测，避免误杀
+    return true
+  } catch (_) { return false }
+}
+
 const probe = async(url) => {
   if (!url || BAD_URL.test(url)) return false
   try {
@@ -134,11 +174,12 @@ const backends = {
       const qq = { '128k': 6, '320k': 8, flac: 10 }[q] || 8
       const target = mediaMid || id
       let lastErr
+      const UAS = ['Mozilla/5.0 (Linux; Android 13)', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'lx-music-mobile/1.9.2']
       for (let i = 0; i < 2; i++) {
         for (const path of [`https://api.vkeys.cn/music/tencent/song/link?mid=${encodeURIComponent(target)}&quality=${qq}`,
           `https://api.vkeys.cn/v2/music/tencent/geturl?mid=${encodeURIComponent(target)}&quality=${qq}`]) {
           try {
-            const resp = await http(path, { method: 'GET', timeout: 8000 })
+            const resp = await http(path, { method: 'GET', timeout: 8000, headers: { 'User-Agent': UAS[i % UAS.length] } })
             const d = resp?.body
             const url = typeof d?.data === 'string' ? d.data : d?.data?.url
             if (url && /^https?:/.test(url)) return url
@@ -283,23 +324,29 @@ async function getMusicUrl(source, musicInfo, requestedQuality) {
   let lastErr
   for (const q of tries) {
     const key = `${source}_${id}_${q}`
+    const ttl = CACHE_TTL[source] || 20 * 60 * 1000
     const hit = cache.get(key)
-    if (hit && Date.now() - hit.ts < CACHE_TTL && await probe(hit.url)) return hit.url
+    if (hit && Date.now() - hit.ts < ttl) return hit.url
     try {
       const mediaMid = cleanId(metaOf(musicInfo).media_mid || metaOf(musicInfo).strMediaMid || '')
       let url = null
       if (true) { // 全部平台按优先级顺序：无损后端排前面，避免竞速时 mp3 抢先
         // QQ 严格按优先级顺序：vkeys(可出真 FLAC) → Cookie 官方 → 175 直链 → 103 代理
+        let idx = -1
         for (const task of make(id, q, mediaMid)) {
+          idx++
+          if (isTripped(source, idx)) continue
           try {
             const r = await task()
             const u = typeof r === 'string' ? r : r?.url
             if (!u) continue
-            const ok = (typeof r === 'object' && r.raw) ? await probeGet(u) : await probe(u)
-            if (!ok) continue
+            const lossless = q === 'flac' || q === 'flac24bit' || q === 'hires' || q === 'master'
+            const ok = lossless ? await probeFlac(u) : ((typeof r === 'object' && r.raw) ? await probeGet(u) : await probe(u))
+            if (!ok) { recordFail(source, idx); continue }
+            recordOk(source, idx)
             url = u
             break
-          } catch (_) { /* 下一个 */ }
+          } catch (_) { recordFail(source, idx) }
         }
       } else {
         url = await race(make(id, q, mediaMid))
