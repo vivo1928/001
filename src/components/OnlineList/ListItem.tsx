@@ -115,7 +115,8 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
           : null}
         {showCover
           ? (
-            <View style={styles.coverWrap} accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden={true}>
+            <View style={{ ...styles.coverWrap, borderWidth: 1, borderColor: 'red' }} accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden={true}
+              onLayout={e => { const l = e.nativeEvent.layout; appLog('list:coverLayout', { id: item.id, w: l.width, h: l.height, x: l.x, y: l.y }) }}>
               {coverUrl
                 ? <Image url={getThumbUrl(coverUrl, thumbPx(COVER_SIZE))} style={{ ...styles.cover, backgroundColor: theme['c-primary-light-900-alpha-200'] }} />
                 : <View style={{ ...styles.cover, backgroundColor: theme['c-primary-light-900-alpha-200'] }} />}
