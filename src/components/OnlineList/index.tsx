@@ -164,7 +164,6 @@ export default forwardRef<OnlineListType, OnlineListProps>(({
 
   return (
     <View style={styles.container}>
-      <View style={{ height: 8, backgroundColor: '#ff0000' }} />
       <View style={{ flex: 1 }}>
         <List
           ref={listRef}
