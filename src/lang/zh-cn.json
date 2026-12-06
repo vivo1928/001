@@ -371,6 +371,7 @@
   "setting_list_click_action": "点击列表里的歌曲时自动切换到当前列表播放（仅对「歌单」和「排行榜」有效）",
   "setting_list_show interval": "显示歌曲时长",
   "setting_list_show_album_name": "显示歌曲专辑名",
+  "setting_list_show_music_cover": "显示歌曲封面",
   "setting_lyric_desktop": "桌面歌词",
   "setting_lyric_desktop_enable": "显示歌词",
   "setting_lyric_desktop_lock": "锁定歌词",

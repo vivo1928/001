@@ -1,17 +1,24 @@
-import { memo, useRef } from 'react'
-import { View, TouchableOpacity } from 'react-native'
+import { memo, useEffect, useRef, useState } from 'react'
+import { InteractionManager, View, TouchableOpacity } from 'react-native'
 // import Button from '@/components/common/Button'
 import Text from '@/components/common/Text'
 import Badge, { type BadgeType } from '@/components/common/Badge'
 import { Icon } from '@/components/common/Icon'
 import { useI18n } from '@/lang'
 import { useTheme } from '@/store/theme/hook'
-import { scaleSizeH } from '@/utils/pixelRatio'
+import { scaleSizeH, scaleSizeW } from '@/utils/pixelRatio'
 import { LIST_ITEM_HEIGHT } from '@/config/constant'
 import { createStyle, type RowInfo } from '@/utils/tools'
 import Checkbox from '@/components/common/CheckBox/Checkbox'
+import Image from '@/components/common/Image'
+import { getThumbUrl, thumbPx } from '@/utils/image'
+import { getCoverUrl } from '@/core/music/coverCache'
 
 export const ITEM_HEIGHT = scaleSizeH(LIST_ITEM_HEIGHT)
+
+// 列表封面尺寸（dp），行高不变，仅横向占位
+const COVER_SIZE = Math.min(scaleSizeH(40), ITEM_HEIGHT - 14)
+const COVER_GAP = scaleSizeW(8)
 
 const useQualityTag = (musicInfo: LX.Music.MusicInfoOnline) => {
   const t = useI18n()
@@ -40,7 +47,7 @@ const useQualityTag = (musicInfo: LX.Music.MusicInfoOnline) => {
   return info
 }
 
-export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu, selectedList, rowInfo, isShowAlbumName, isShowInterval, hideMoreButton }: {
+export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu, selectedList, rowInfo, isShowAlbumName, isShowInterval, hideMoreButton, showCover }: {
   item: LX.Music.MusicInfoOnline
   index: number
   showSource?: boolean
@@ -52,9 +59,28 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
   isShowAlbumName: boolean
   isShowInterval: boolean
   hideMoreButton?: boolean
+  showCover?: boolean
 }) => {
   const theme = useTheme()
   const t = useI18n()
+
+  // 封面地址：优先使用元数据自带（QQ/网易），没有则按需异步解析（跨平台兜底）
+  const [coverUrl, setCoverUrl] = useState<string | null>(item.meta?.picUrl ?? null)
+
+  useEffect(() => {
+    setCoverUrl(item.meta?.picUrl ?? null)
+    if (!showCover || item.meta?.picUrl) return
+    let cancelled = false
+    const task = InteractionManager.runAfterInteractions(() => {
+      void getCoverUrl(item).then(url => {
+        if (!cancelled && url) setCoverUrl(url)
+      }).catch(() => {})
+    })
+    return () => {
+      cancelled = true
+      task.cancel()
+    }
+  }, [showCover, item.id, item.meta?.picUrl])
 
   const isSelected = selectedList.includes(item)
 
@@ -82,6 +108,15 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
                 tintColors={{ true: theme['c-primary'], false: theme['c-300'] }}
                 size={0.65}
               />
+            </View>
+            )
+          : null}
+        {showCover
+          ? (
+            <View style={styles.coverWrap} accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden={true}>
+              {coverUrl
+                ? <Image url={getThumbUrl(coverUrl, thumbPx(COVER_SIZE))} style={{ ...styles.cover, backgroundColor: theme['c-primary-light-900-alpha-200'] }} />
+                : <View style={{ ...styles.cover, backgroundColor: theme['c-primary-light-900-alpha-200'] }} />}
             </View>
             )
           : null}
@@ -114,6 +149,7 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
     prevProps.isShowAlbumName === nextProps.isShowAlbumName &&
     prevProps.isShowInterval === nextProps.isShowInterval &&
     prevProps.hideMoreButton === nextProps.hideMoreButton &&
+    prevProps.showCover === nextProps.showCover &&
     nextProps.selectedList.includes(nextProps.item) == prevProps.selectedList.includes(prevProps.item)
   )
 })
@@ -134,6 +170,16 @@ const styles = createStyle({
     flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  coverWrap: {
+    width: COVER_SIZE + COVER_GAP,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cover: {
+    width: COVER_SIZE,
+    height: COVER_SIZE,
+    borderRadius: 4,
   },
   checkboxWrap: {
     width: 30,

@@ -370,6 +370,7 @@
   "setting_list_click_action": "點擊清單裡的歌曲時自動切換到目前清單播放（僅對歌單、排行榜有效）",
   "setting_list_show interval": "顯示歌曲時長",
   "setting_list_show_album_name": "顯示歌曲專輯",
+  "setting_list_show_music_cover": "顯示歌曲封面",
   "setting_lyric_desktop": "桌面歌詞",
   "setting_lyric_desktop_enable": "顯示歌詞視窗",
   "setting_lyric_desktop_lock": "鎖定歌詞",

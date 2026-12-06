@@ -103,6 +103,7 @@ const List = forwardRef<ListType, ListProps>(({
   const rowInfo = useRef(getRowInfo(rowType))
   const isShowAlbumName = useSettingValue('list.isShowAlbumName')
   const isShowInterval = useSettingValue('list.isShowInterval')
+  const isShowMusicCover = useSettingValue('list.isShowMusicCover')
   // 拖拽多选相关
   const isDraggingRef = useRef(false)
   const dragStartIndexRef = useRef(-1)
@@ -521,6 +522,7 @@ const List = forwardRef<ListType, ListProps>(({
       isShowAlbumName={isShowAlbumName}
       isShowInterval={isShowInterval}
       hideMoreButton={visibleMultiSelect}
+      showCover={isShowMusicCover}
     />
   )
   const getkey: FlatListType['keyExtractor'] = item => item.id

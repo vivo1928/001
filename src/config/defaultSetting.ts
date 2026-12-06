@@ -68,6 +68,7 @@ const defaultSetting: LX.AppSetting = {
   'list.isClickPlayList': false,
   'list.isShowSource': true,
   'list.isShowAlbumName': false,
+  'list.isShowMusicCover': true,
   'list.isShowInterval': true,
   'list.isSaveScrollLocation': true,
   'list.addMusicLocationType': 'top',

@@ -352,6 +352,11 @@ declare global {
       'list.isShowAlbumName': boolean
 
       /**
+       * 是否在列表显示歌曲封面
+       */
+      'list.isShowMusicCover': boolean
+
+      /**
        * 是否显示歌曲时长
        */
       'list.isShowInterval': boolean
