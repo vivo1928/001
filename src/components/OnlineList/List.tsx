@@ -17,7 +17,6 @@ import { useI18n } from '@/lang'
 import Text from '@/components/common/Text'
 import { handlePlay } from './listAction'
 import { useSettingValue } from '@/store/setting/hook'
-import { appLog } from '@/utils/appLog'
 
 // 读屏时是否使用 RecyclerListView（cell 回收 + 最小重渲染，滚动时主线程负担小，无障碍更顺）
 // 若该方案失效，改此值为 false 即可整体回退到原版 FlatList
@@ -105,9 +104,6 @@ const List = forwardRef<ListType, ListProps>(({
   const isShowAlbumName = useSettingValue('list.isShowAlbumName')
   const isShowInterval = useSettingValue('list.isShowInterval')
   const isShowMusicCover = useSettingValue('list.isShowMusicCover')
-  useEffect(() => {
-    appLog('list:coverFlag', { v: isShowMusicCover })
-  }, [isShowMusicCover])
   // 拖拽多选相关
   const isDraggingRef = useRef(false)
   const dragStartIndexRef = useRef(-1)
