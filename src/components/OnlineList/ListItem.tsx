@@ -114,9 +114,10 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
         {showCover
           ? (
             <View style={styles.coverWrap} accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden={true}>
+              <View style={{ width: COVER_SIZE, height: COVER_SIZE, borderRadius: 4, backgroundColor: '#00aaff' }} />
               {coverUrl
-                ? <Image url={getThumbUrl(coverUrl, thumbPx(COVER_SIZE))} style={{ ...styles.cover, backgroundColor: theme['c-primary-light-900-alpha-200'] }} />
-                : <View style={{ ...styles.cover, backgroundColor: theme['c-primary-light-900-alpha-200'] }} />}
+                ? <Image url={getThumbUrl(coverUrl, thumbPx(COVER_SIZE))} style={{ ...styles.cover, position: 'absolute' }} />
+                : null}
             </View>
             )
           : null}
