@@ -102,7 +102,7 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
 
   return (
     <View style={{ ...styles.listItem, width: rowInfo.rowWidth, height: ITEM_HEIGHT, backgroundColor: isSelected ? theme['c-primary-background-hover'] : 'rgba(0,0,0,0)', paddingLeft: showCover ? COVER_SIZE + COVER_GAP : undefined }}>
-      <View style={{ position: 'absolute', right: 2, top: 2, width: 10, height: 10, backgroundColor: '#ff0000' }} pointerEvents="none" />
+      <View style={{ position: 'absolute', left: 0, top: 0, width: 12, height: 12, backgroundColor: '#ff0000' }} pointerEvents="none" />
       {showCover
         ? (
           <View pointerEvents="none" style={{ position: 'absolute', left: 4, top: (ITEM_HEIGHT - COVER_SIZE) / 2, width: COVER_SIZE, height: COVER_SIZE, borderRadius: 4, overflow: 'hidden', backgroundColor: '#00aaff' }}>
