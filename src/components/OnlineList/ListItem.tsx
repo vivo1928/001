@@ -102,10 +102,9 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
 
   return (
     <View style={{ ...styles.listItem, width: rowInfo.rowWidth, height: ITEM_HEIGHT, backgroundColor: isSelected ? theme['c-primary-background-hover'] : 'rgba(0,0,0,0)', paddingLeft: showCover ? COVER_SIZE + COVER_GAP : undefined }}>
-      <View style={{ position: 'absolute', left: 0, top: 0, width: 12, height: 12, backgroundColor: '#ff0000' }} pointerEvents="none" />
       {showCover
         ? (
-          <View pointerEvents="none" style={{ position: 'absolute', left: 4, top: (ITEM_HEIGHT - COVER_SIZE) / 2, width: COVER_SIZE, height: COVER_SIZE, borderRadius: 4, overflow: 'hidden', backgroundColor: '#00aaff' }}>
+          <View pointerEvents="none" style={{ position: 'absolute', left: 4, top: (ITEM_HEIGHT - COVER_SIZE) / 2, width: COVER_SIZE, height: COVER_SIZE, borderRadius: 4, overflow: 'hidden', backgroundColor: theme['c-primary-light-900-alpha-200'] }}>
             {coverUrl
               ? <Image url={getThumbUrl(coverUrl, thumbPx(COVER_SIZE))} style={{ width: COVER_SIZE, height: COVER_SIZE }} />
               : null}
@@ -126,7 +125,7 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
           : null}
         <Text style={styles.sn} size={13} color={theme['c-300']}>{index + 1}</Text>
         <View style={styles.itemInfo}>
-          <Text numberOfLines={1}>{item.name + ' ★' + (showCover ? '1' : '0')}</Text>
+          <Text numberOfLines={1}>{item.name}</Text>
           <View style={styles.listItemSingle}>
             { tagInfo.type ? <Badge type={tagInfo.type}>{tagInfo.text}</Badge> : null }
             { showSource ? <Badge type="tertiary">{item.source}</Badge> : null }
