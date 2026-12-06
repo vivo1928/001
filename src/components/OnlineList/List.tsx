@@ -106,8 +106,8 @@ const List = forwardRef<ListType, ListProps>(({
   const isShowInterval = useSettingValue('list.isShowInterval')
   const isShowMusicCover = useSettingValue('list.isShowMusicCover')
   useEffect(() => {
-    appLog('list:coverFlag', { v: isShowMusicCover, recycler: useRecycler })
-  }, [isShowMusicCover, useRecycler])
+    appLog('list:coverFlag', { v: isShowMusicCover })
+  }, [isShowMusicCover])
   // 拖拽多选相关
   const isDraggingRef = useRef(false)
   const dragStartIndexRef = useRef(-1)
