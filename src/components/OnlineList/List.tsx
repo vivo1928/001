@@ -586,8 +586,9 @@ const List = forwardRef<ListType, ListProps>(({
       isShowAlbumName={isShowAlbumName}
       isShowInterval={isShowInterval}
       hideMoreButton={extState?.visibleMultiSelect}
+      showCover={isShowMusicCover}
     />
-  ), [handlePress, handleLongPress, onShowMenu, isShowAlbumName, isShowInterval])
+  ), [handlePress, handleLongPress, onShowMenu, isShowAlbumName, isShowInterval, isShowMusicCover])
   const recyclerExtendedState = useMemo(
     () => ({ selectedList, visibleMultiSelect, showSource }),
     [selectedList, visibleMultiSelect, showSource],
