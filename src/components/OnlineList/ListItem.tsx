@@ -98,7 +98,16 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
   const singer = `${item.singer}${isShowAlbumName && item.meta.albumName ? ` · ${item.meta.albumName}` : ''}`
 
   return (
-    <View style={{ ...styles.listItem, width: rowInfo.rowWidth, height: ITEM_HEIGHT, backgroundColor: isSelected ? theme['c-primary-background-hover'] : 'rgba(0,0,0,0)' }}>
+    <View style={{ ...styles.listItem, width: rowInfo.rowWidth, height: ITEM_HEIGHT, backgroundColor: isSelected ? theme['c-primary-background-hover'] : 'rgba(0,0,0,0)', paddingLeft: showCover ? COVER_SIZE + COVER_GAP : undefined }}>
+      {showCover
+        ? (
+          <View pointerEvents="none" style={{ position: 'absolute', left: 4, top: (ITEM_HEIGHT - COVER_SIZE) / 2, width: COVER_SIZE, height: COVER_SIZE, borderRadius: 4, overflow: 'hidden', backgroundColor: '#00aaff' }}>
+            {coverUrl
+              ? <Image url={getThumbUrl(coverUrl, thumbPx(COVER_SIZE))} style={{ width: COVER_SIZE, height: COVER_SIZE }} />
+              : null}
+          </View>
+          )
+        : null}
      <TouchableOpacity style={styles.listItemLeft} onPress={() => { onPress(item, index) }} onLongPress={() => { onLongPress(item, index) }}>
         {hideMoreButton
           ? (
@@ -108,16 +117,6 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
                 tintColors={{ true: theme['c-primary'], false: theme['c-300'] }}
                 size={0.65}
               />
-            </View>
-            )
-          : null}
-        {showCover
-          ? (
-            <View style={styles.coverWrap} accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden={true}>
-              <View style={{ width: COVER_SIZE, height: COVER_SIZE, borderRadius: 4, backgroundColor: '#00aaff' }} />
-              {coverUrl
-                ? <Image url={getThumbUrl(coverUrl, thumbPx(COVER_SIZE))} style={{ ...styles.cover, position: 'absolute' }} />
-                : null}
             </View>
             )
           : null}
