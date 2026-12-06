@@ -13,6 +13,7 @@ import Checkbox from '@/components/common/CheckBox/Checkbox'
 import Image from '@/components/common/Image'
 import { getThumbUrl, thumbPx } from '@/utils/image'
 import { getCoverUrl } from '@/core/music/coverCache'
+import { appLog } from '@/utils/appLog'
 
 export const ITEM_HEIGHT = scaleSizeH(LIST_ITEM_HEIGHT)
 
@@ -68,6 +69,7 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
   const [coverUrl, setCoverUrl] = useState<string | null>(item.meta?.picUrl ?? null)
 
   useEffect(() => {
+    appLog('list:cover', { id: item.id, show: !!showCover, size: COVER_SIZE })
     setCoverUrl(item.meta?.picUrl ?? null)
     if (!showCover || item.meta?.picUrl) return
     let cancelled = false
