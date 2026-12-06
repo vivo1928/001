@@ -6,6 +6,7 @@ import Badge, { type BadgeType } from '@/components/common/Badge'
 import { Icon } from '@/components/common/Icon'
 import { useI18n } from '@/lang'
 import { useTheme } from '@/store/theme/hook'
+import { useSettingValue } from '@/store/setting/hook'
 import { scaleSizeH, scaleSizeW } from '@/utils/pixelRatio'
 import { LIST_ITEM_HEIGHT } from '@/config/constant'
 import { createStyle, type RowInfo } from '@/utils/tools'
@@ -63,6 +64,8 @@ export default memo(({ item, index, showSource, onPress, onLongPress, onShowMenu
 }) => {
   const theme = useTheme()
   const t = useI18n()
+  // 直接读取设置，避免经列表组件 prop 传递时丢失
+  const showCover = useSettingValue('list.isShowMusicCover') === true
 
   // 封面地址：优先使用元数据自带（QQ/网易），没有则按需异步解析（跨平台兜底）
   const [coverUrl, setCoverUrl] = useState<string | null>(item.meta?.picUrl ?? null)
