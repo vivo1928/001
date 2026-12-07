@@ -114,7 +114,7 @@ const probeGet = async(url) => {
 const probeFlac = async(url) => {
   if (!url || BAD_URL.test(url)) return false
   try {
-    const resp = await http(url, { method: 'GET', headers: { Range: 'bytes=0-3' }, timeout: 6000 })
+    const resp = await http(url, { method: 'GET', headers: { Range: 'bytes=0-3' }, timeout: 3000 })
     const code = resp?.statusCode ?? resp?.status ?? 0
     if (code !== 200 && code !== 206) return false
     const body = resp?.body
@@ -133,13 +133,13 @@ const probeFlac = async(url) => {
 
 const probe = async(url) => {
   if (!url || BAD_URL.test(url)) return false
+  // 不少 CDN 拒绝 HEAD：HEAD 不通时用 Range GET 再确认一次，避免误杀可用直链
   try {
-    const resp = await http(url, { method: 'HEAD', timeout: 4500 })
+    const resp = await http(url, { method: 'HEAD', timeout: 3000 })
     const code = resp?.statusCode ?? resp?.status ?? 0
-    return code === 200 || code === 206 || code === 301 || code === 302
-  } catch (_) {
-    return true
-  }
+    if (code === 200 || code === 206 || code === 301 || code === 302) return true
+  } catch (_) {}
+  return await probeGet(url)
 }
 
 // 并发竞速：多个后端同时请求，第一个通过可用性探测的胜出
@@ -166,6 +166,52 @@ const race = (tasks) => new Promise((resolve, reject) => {
       resolve(url)
     }).catch(fail)
   })
+})
+
+
+// 并发竞速（对冲请求）：优先后端先发，300ms 内没结果就再放一个，
+// 最多同时 3 个；第一个通过校验的 URL 立即返回，避免单一慢后端拖住起播。
+const raceFirst = (items, fn, limit = 4, stagger = 150, deadline = 3000) => new Promise((resolve) => {
+  let next = 0
+  let active = 0
+  let settled = false
+  const total = items.length
+  let timer = null
+  let finish = (url) => {
+    if (settled) return
+    settled = true
+    if (timer) clearInterval(timer)
+    resolve(url)
+  }
+  const maybeEnd = () => {
+    if (!settled && next >= total && active === 0) finish(null)
+  }
+  const startOne = () => {
+    if (settled || next >= total || active >= limit) return
+    const item = items[next++]
+    active++
+    Promise.resolve().then(() => fn(item)).then(url => {
+      active--
+      if (url) return finish(url)
+      startOne()
+      maybeEnd()
+    }).catch(() => {
+      active--
+      startOne()
+      maybeEnd()
+    })
+  }
+  startOne()
+  const hardStop = setTimeout(() => finish(null), deadline)
+  const clear = () => { if (timer) clearInterval(timer); clearTimeout(hardStop) }
+  const _finish = finish
+  // 包装 finish 清理定时器
+  finish = (url) => { clear(); _finish(url) }
+  timer = setInterval(() => {
+    if (settled) return
+    if (next >= total && active === 0) return finish(null)
+    startOne()
+  }, stagger)
 })
 
 const backends = {
@@ -331,26 +377,33 @@ async function getMusicUrl(source, musicInfo, requestedQuality) {
     try {
       const mediaMid = cleanId(metaOf(musicInfo).media_mid || metaOf(musicInfo).strMediaMid || '')
       let url = null
-      if (true) { // 全部平台按优先级顺序：无损后端排前面，避免竞速时 mp3 抢先
-        // QQ 严格按优先级顺序：vkeys(可出真 FLAC) → Cookie 官方 → 175 直链 → 103 代理
-        let idx = -1
-        for (const task of make(id, q, mediaMid)) {
-          idx++
-          if (isTripped(source, idx)) continue
+      // 并发竞速：多个后端同时请求，先通过校验的先返回（起播更快）
+      {
+        const lossless = q === 'flac' || q === 'flac24bit' || q === 'hires' || q === 'master'
+        const tasks = make(id, q, mediaMid)
+        const entries = tasks.map((task, idx) => ({ task, idx }))
+        url = await raceFirst(entries, async({ task, idx }) => {
+          if (isTripped(source, idx)) return null
+          let r
           try {
-            const r = await task()
-            const u = typeof r === 'string' ? r : r?.url
-            if (!u) continue
-            const lossless = q === 'flac' || q === 'flac24bit' || q === 'hires' || q === 'master'
-            const ok = lossless ? await probeFlac(u) : ((typeof r === 'object' && r.raw) ? await probeGet(u) : await probe(u))
-            if (!ok) { recordFail(source, idx); continue }
-            recordOk(source, idx)
-            url = u
-            break
-          } catch (_) { recordFail(source, idx) }
-        }
-      } else {
-        url = await race(make(id, q, mediaMid))
+            // 单个后端最多等 5 秒，避免慢后端拖住整轮竞速
+            r = await Promise.race([
+              task(),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('task timeout')), 5000)),
+            ])
+          } catch (_) {
+            recordFail(source, idx)
+            return null
+          }
+          const u = typeof r === 'string' ? r : r?.url
+          if (!u || BAD_URL.test(u)) { recordFail(source, idx); return null }
+          const ok = lossless
+            ? await probeFlac(u)
+            : ((typeof r === 'object' && r.raw) ? await probeGet(u) : await probe(u))
+          if (!ok) { recordFail(source, idx); return null }
+          recordOk(source, idx)
+          return u
+        })
       }
       if (!url) throw new Error('no backend available')
       if (q !== requestedQuality) {
