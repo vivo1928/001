@@ -14,12 +14,20 @@ import Checkbox from '@/components/common/CheckBox/Checkbox'
 import Image from '@/components/common/Image'
 import { getThumbUrl, thumbPx } from '@/utils/image'
 import { getCoverUrl } from '@/core/music/coverCache'
+import settingState from '@/store/setting/state'
 
 export const ITEM_HEIGHT = scaleSizeH(LIST_ITEM_HEIGHT)
 
 // 列表封面尺寸（dp），行高不变，仅横向占位
 const COVER_SIZE = Math.min(scaleSizeH(40), ITEM_HEIGHT - 14)
 const COVER_GAP = scaleSizeW(8)
+
+const QUALITY_LABEL_KEYS: Partial<Record<LX.Quality, string>> = {
+  master: 'quality_master', atmos_plus: 'quality_atmos_plus', atmos: 'quality_atmos',
+  hires: 'quality_lossless_24bit', flac24bit: 'quality_lossless_24bit',
+  flac: 'quality_lossless',
+  '320k': 'quality_high_quality',
+}
 
 const useQualityTag = (musicInfo: LX.Music.MusicInfoOnline) => {
   const t = useI18n()
@@ -43,6 +51,19 @@ const useQualityTag = (musicInfo: LX.Music.MusicInfoOnline) => {
   } else if (hasQuality('320k')) {
     info.type = 'tertiary'
     info.text = t('quality_high_quality')
+  }
+  // 自定义源：内置解析拿不到母带/全景声元数据，按脚本声明的最高档位补标识，
+  // 让搜索结果能看出该源支持的最高音质（例如「母带」「杜比全景声」）
+  if (/^user_api/.test(String(settingState.setting['common.apiSource'] ?? ''))) {
+    const declared = global.lx.qualityList[musicInfo.source] ?? []
+    const order: LX.Quality[] = ['master', 'atmos_plus', 'atmos', 'hires', 'flac24bit', 'flac', '320k', '128k']
+    const best = order.find(q => declared.includes(q))
+    const shownRank = order.findIndex(q => info.text === t(QUALITY_LABEL_KEYS[q] as any))
+    const bestRank = best ? order.indexOf(best) : -1
+    if (best && (shownRank < 0 || bestRank < shownRank)) {
+      info.type = bestRank <= 2 ? 'normal' : (bestRank <= 4 ? 'secondary' : 'tertiary')
+      info.text = t(QUALITY_LABEL_KEYS[best] as any)
+    }
   }
 
   return info
