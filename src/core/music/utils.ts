@@ -233,6 +233,16 @@ export const getPlayQuality = (highQuality: LX.Quality, musicInfo: LX.Music.Musi
   let list = global.lx.qualityList[musicInfo.source]
   if (!list?.length) return type
 
+  // 自定义源：脚本声明的音质就是它能取到的上限，直接信任声明列表，
+  // 不再要求内置 _qualitys 里有该档（内置解析拿不到母带/全景声的元数据）
+  const isUserApiSource = /^user_api/.test(String(settingState.setting['common.apiSource'] ?? ''))
+  if (isUserApiSource) {
+    const overrideQuality = getTempPlayQuality()
+    const want = overrideQuality && list.includes(overrideQuality) ? overrideQuality : highQuality
+    if (list.includes(want)) return want
+    return list[list.length - 1]
+  }
+
   // 单歌临时音质覆盖（播放详情页手动切换）
   const override = getTempPlayQuality()
   if (override) {

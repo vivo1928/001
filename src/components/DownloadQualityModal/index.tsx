@@ -5,6 +5,7 @@ import { createStyle } from '@/utils/tools'
 import { useTheme } from '@/store/theme/hook'
 import { useI18n } from '@/lang'
 import Text from '@/components/common/Text'
+import settingState from '@/store/setting/state'
 
 const QUALITY_MAP: Record<LX.Quality, string> = {
   '128k': 'download_quality_standard',
@@ -75,10 +76,12 @@ export default forwardRef<DownloadQualityModalType>((_props, ref) => {
     for (const q of Object.keys(_qualitys) as LX.Quality[]) {
       if (_qualitys[q] != null) allQualities.add(q)
     }
-    // 补充插件声明但 API 未返回的高级音质（flac24bit 及以上）
+    const isUserApiSource = /^user_api/.test(String(settingState.setting['common.apiSource'] ?? ''))
+    // 补充插件声明但 API 未返回的音质：
+    // 自定义源直接信任脚本声明（母带/全景声也可下载）；内置源只补 flac24bit 以上
     for (const q of sourceQualities) {
       if (_qualitys[q] != null) continue
-      if (QUALITY_DISPLAY_ORDER.indexOf(q) > QUALITY_DISPLAY_ORDER.indexOf('flac24bit')) {
+      if (isUserApiSource || QUALITY_DISPLAY_ORDER.indexOf(q) > QUALITY_DISPLAY_ORDER.indexOf('flac24bit')) {
         allQualities.add(q)
       }
     }

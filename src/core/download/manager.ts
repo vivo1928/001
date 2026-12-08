@@ -346,6 +346,24 @@ class DownloadManager {
   }
 
   /**
+   * 用 HEAD 的 Content-Length 补齐自定义源高音质的文件大小
+   */
+  private async fillActualSize(task: DownloadTask, url: string): Promise<void> {
+    try {
+      if (!/^user_api/.test(String(settingState.setting['common.apiSource'] ?? ''))) return
+      const meta: any = task.musicInfo.meta
+      if (meta?._qualitys?.[task.quality]?.size) return
+      const resp = await fetch(url, { method: 'HEAD' })
+      const len = Number(resp.headers.get('content-length') || 0)
+      if (!(len > 0)) return
+      meta._qualitys = meta._qualitys ?? {}
+      meta._qualitys[task.quality] = { ...(meta._qualitys[task.quality] ?? {}), size: `${(len / 1024 / 1024).toFixed(1)}MB` }
+    } catch (err) {
+      console.log('[DownloadManager] fill actual size failed:', err)
+    }
+  }
+
+  /**
    * 保守校验下载文件大小与音源声明的标称大小：
    * 实际大小明显偏小时提示，便于发现"标签无损、实际低质"的静默降级
    */
@@ -461,10 +479,12 @@ class DownloadManager {
 
     // 降级切换前等待 5 秒：给后端/网络缓冲时间，避免短暂失败立即降质
     const qualityOrder = buildQualityFallbackOrder(task.quality, task.musicInfo)
-    // 优先从 _qualitys 中取实际可用的最高音质，跳过中间不可用的音质
+    // 优先从 _qualitys 中取实际可用的最高音质，跳过中间不可用的音质；
+    // 自定义源以内置解析不到母带/全景声元数据，不能按 _qualitys 过滤，直接信任源声明
     const _qualitys = task.musicInfo.meta?._qualitys ?? {}
-    const availableOrder = qualityOrder.filter(q => _qualitys[q] != null)
-    const fallbackOrder = availableOrder.length > 0 ? availableOrder : qualityOrder
+    const isUserApiSource = /^user_api/.test(String(settingState.setting['common.apiSource'] ?? ''))
+    const availableOrder = isUserApiSource ? [] : qualityOrder.filter(q => _qualitys[q] != null)
+    const fallbackOrder = isUserApiSource ? qualityOrder : (availableOrder.length > 0 ? availableOrder : qualityOrder)
     let lastErr: unknown
     for (let attempt = 0; attempt < 3; attempt++) {
       const isRefresh = attempt > 0
@@ -511,6 +531,10 @@ class DownloadManager {
     if (!url) {
       throw new Error('获取下载链接失败：链接为空')
     }
+
+    // 2.1 自定义源的高音质（母带/全景声）没有标称大小：HEAD 拿 Content-Length 补上，
+    // 便于下载弹窗/进度显示文件大小，也让完成后的大小校验有基准
+    await this.fillActualSize(task, url)
 
     // 3. 检查文件是否已存在，如果存在则跳过
     const fileExists = await existsFile(task.filePath).catch(() => false)
