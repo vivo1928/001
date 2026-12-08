@@ -353,11 +353,23 @@ class DownloadManager {
       if (!/^user_api/.test(String(settingState.setting['common.apiSource'] ?? ''))) return
       const meta: any = task.musicInfo.meta
       if (meta?._qualitys?.[task.quality]?.size) return
-      const resp = await fetch(url, { method: 'HEAD' })
-      const len = Number(resp.headers.get('content-length') || 0)
-      if (!(len > 0)) return
+      let len: number | null = null
+      try {
+        const head = await fetch(url, { method: 'HEAD' })
+        const n = Number(head.headers.get('content-length') || 0)
+        if (n > 1024) len = n
+      } catch {}
+      if (!len) {
+        try {
+          const r = await fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' } })
+          const cr = r.headers.get('content-range')
+          const m = cr ? /\/(\d+)\s*$/.exec(cr) : null
+          if (m) len = Number(m[1]) || null
+        } catch {}
+      }
+      if (!len) return
       meta._qualitys = meta._qualitys ?? {}
-      meta._qualitys[task.quality] = { ...(meta._qualitys[task.quality] ?? {}), size: `${(len / 1024 / 1024).toFixed(1)}MB` }
+      meta._qualitys[task.quality] = { ...(meta._qualitys[task.quality] ?? {}), size: `${(len / 1024 / 1024).toFixed(2)}MB` }
     } catch (err) {
       console.log('[DownloadManager] fill actual size failed:', err)
     }

@@ -1,4 +1,4 @@
-import { useRef, useImperativeHandle, forwardRef, useState, useCallback } from 'react'
+import { useRef, useImperativeHandle, forwardRef, useState, useCallback, useEffect } from 'react'
 import { View, TouchableHighlight, ScrollView } from 'react-native'
 import Dialog, { type DialogType } from '@/components/common/Dialog'
 import { createStyle } from '@/utils/tools'
@@ -6,6 +6,8 @@ import { useTheme } from '@/store/theme/hook'
 import { useI18n } from '@/lang'
 import Text from '@/components/common/Text'
 import settingState from '@/store/setting/state'
+import { getMusicUrl } from '@/core/music/online'
+import { getRemoteFileSize, formatFileSize } from '@/utils/remoteSize'
 
 const QUALITY_MAP: Record<LX.Quality, string> = {
   '128k': 'download_quality_standard',
@@ -35,6 +37,8 @@ export default forwardRef<DownloadQualityModalType>((_props, ref) => {
   const [musicInfo, setMusicInfo] = useState<LX.Music.MusicInfoOnline | null>(null)
   const [onSelect, setOnSelect] = useState<((quality: LX.Quality) => void) | null>(null)
   const [showFileSize, setShowFileSize] = useState(false)
+  const [remoteSizes, setRemoteSizes] = useState<Record<string, string>>({})
+  const [resolving, setResolving] = useState<Record<string, boolean>>({})
   const theme = useTheme()
   const t = useI18n()
 
@@ -59,6 +63,7 @@ export default forwardRef<DownloadQualityModalType>((_props, ref) => {
 
   const getFileSize = (quality: LX.Quality): string | null => {
     if (!musicInfo || !showFileSize) return null
+    if (remoteSizes[quality]) return remoteSizes[quality]
     // 先尝试 qualitys 数组
     const qualityInfo = musicInfo.meta.qualitys?.find(q => q.type === quality)
     if (qualityInfo?.size) return qualityInfo.size
@@ -88,12 +93,37 @@ export default forwardRef<DownloadQualityModalType>((_props, ref) => {
     return QUALITY_DISPLAY_ORDER.filter(q => allQualities.has(q))
   }
 
+  // 自定义源：弹窗里为缺失大小的档位（母带/全景声/Hi-Res 等）实时解析真实大小，
+  // 走源脚本取链 + HEAD/Range 读 Content-Length，拿不到就不显示（不瞎标）
+  useEffect(() => {
+    if (!musicInfo || !showFileSize) return
+    if (!/^user_api/.test(String(settingState.setting['common.apiSource'] ?? ''))) return
+    let cancelled = false
+    const missing = getAvailableQualities().filter(q => !getFileSize(q))
+    if (!missing.length) return
+    void (async () => {
+      for (const q of missing) {
+        if (cancelled) return
+        setResolving(prev => ({ ...prev, [q]: true }))
+        try {
+          const url = await getMusicUrl({ musicInfo, quality: q, isRefresh: false, allowToggleSource: false })
+          if (!url) continue
+          const bytes = await getRemoteFileSize(url)
+          if (bytes) setRemoteSizes(prev => ({ ...prev, [q]: formatFileSize(bytes) }))
+        } catch {} finally {
+          if (!cancelled) setResolving(prev => { const next = { ...prev }; delete next[q]; return next })
+        }
+      }
+    })()
+    return () => { cancelled = true }
+  }, [musicInfo, showFileSize])
+
   return (
     <Dialog ref={dialogRef} title={t('download_quality_title')} closeBtn={true} keyHide={true} bgHide={true}>
       <ScrollView style={styles.list}>
         {
           musicInfo && getAvailableQualities().map(quality => {
-            const size = getFileSize(quality)
+            const size = getFileSize(quality) ?? (resolving[quality] ? '计算中…' : null)
             return (
               <TouchableHighlight
                 key={quality}
