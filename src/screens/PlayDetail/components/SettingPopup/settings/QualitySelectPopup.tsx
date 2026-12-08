@@ -7,7 +7,7 @@ import { useI18n } from '@/lang'
 import { createStyle, toast } from '@/utils/tools'
 import { getMusicUrl } from '@/core/music/online'
 import { appLog } from '@/utils/appLog'
-import { setResource, setPause, setPlay } from '@/plugins/player'
+import { setResource, setPlay } from '@/plugins/player'
 import { setTempPlayQuality, getTempPlayQuality } from '@/core/music/utils'
 import { applyAudioModeForQuality } from '@/core/music/audioMode'
 import playerState from '@/store/player/state'
@@ -139,7 +139,8 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
       return
     }
     try {
-      await setPause()
+      // 先不暂停：setResource 内部按“替换当前曲目”处理（暂停→seek→播放），
+      // 这样取到链接后直接接着放，失败时也保持原音质继续播
       await applyAudioModeForQuality(actual)
       appLog('quality:switch:done', { to: q, actual, ms: Date.now() - switchStart })
       setTempPlayQuality(actual)
