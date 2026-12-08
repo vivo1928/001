@@ -376,6 +376,9 @@ export const getMusicUrl = async(musicInfo: LX.Music.MusicInfo, type: LX.Quality
   const meta = await getMusicUrlMeta(musicInfo, type)
   return meta.expired ? '' : meta.url
 }
+export const removeMusicUrl = async(musicInfo: LX.Music.MusicInfo, type: LX.Quality) => {
+  await removeData(`${storageDataPrefix.musicUrl}${musicInfo.id}_${type}`)
+}
 export const saveMusicUrl = async(musicInfo: LX.Music.MusicInfo, type: LX.Quality, url: string) => {
   await saveData(`${storageDataPrefix.musicUrl}${musicInfo.id}_${type}`, { url, ts: Date.now() })
 }

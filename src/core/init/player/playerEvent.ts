@@ -159,6 +159,16 @@ export default () => {
     // 把原生播放器上报的具体错误写入日志（error.log），便于定位是 403/连接失败/URL 无效等
     if (message) log.error('[player] error:', message)
     const musicInfo = playerState.playMusicInfo.musicInfo
+    // 播放器报“解析不出音频/404”说明手里这条 URL 是坏的（可能是接口返回的错误页）。
+    // 先把这首歌已缓存的 URL 全部清掉，再刷新，否则重试会一直拿回同一条坏链。
+    if (musicInfo && /extractor|Response code: (404|410)/i.test(String(message || ''))) {
+      void (async () => {
+        try {
+          const metas = await getMusicUrlMetas(musicInfo)
+          await Promise.all(metas.map(m => removeMusicUrl(musicInfo, m.quality)))
+        } catch (e) {}
+      })()
+    }
     if (musicInfo && retryNum < getMaxRetryNum()) { // 若音频URL无效则尝试刷新URL续播
       void getPosition().then((position) => {
         if (position) setNowPlayTime(position)
