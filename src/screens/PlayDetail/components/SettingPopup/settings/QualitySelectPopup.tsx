@@ -6,6 +6,7 @@ import Text from '@/components/common/Text'
 import { useI18n } from '@/lang'
 import { createStyle, toast } from '@/utils/tools'
 import { getMusicUrl } from '@/core/music/online'
+import { appLog } from '@/utils/appLog'
 import { setResource, setPause, setPlay } from '@/plugins/player'
 import { setTempPlayQuality, getTempPlayQuality } from '@/core/music/utils'
 import { applyAudioModeForQuality } from '@/core/music/audioMode'
@@ -79,10 +80,13 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
       for (const q of Object.keys(_qualitys) as LX.Quality[]) {
         if (_qualitys[q] != null) allQualities.add(q)
       }
+      const isUserApiSource = /^user_api/.test(String(settingState.setting['common.apiSource'] ?? ''))
       for (const q of sourceQualities) {
         if (_qualitys[q] != null) continue
         const orderIdx = QUALITYS_ORDER.indexOf(q)
-        if (orderIdx >= 0 && orderIdx < QUALITYS_ORDER.indexOf('flac24bit')) {
+        // 自定义源：脚本声明什么就列什么（母带/全景声/Hi-Res 也能选）；
+        // 内置源只补 flac24bit 以下，避免列出平台并不支持的档位
+        if (orderIdx >= 0 && (isUserApiSource || orderIdx < QUALITYS_ORDER.indexOf('flac24bit'))) {
           allQualities.add(q)
         }
       }
@@ -108,6 +112,8 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
     }, 300)
 
     const position = playerState.progress.nowPlayTime
+    const switchStart = Date.now()
+    appLog('quality:switch:start', { from: getTempPlayQuality() ?? settingState.setting['player.playQuality'], to: q, source: musicInfo.source, id: musicInfo.id })
     const order: LX.Quality[] = ['master', 'atmos_plus', 'atmos', 'hires', 'flac24bit', 'flac', '320k', '128k']
     const start = Math.max(0, order.indexOf(q))
     const chain = order.slice(start)
@@ -126,6 +132,7 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
       if (result?.url) { actual = target; break }
     }
     if (!result?.url) {
+      appLog('quality:switch:fail', { to: q, ms: Date.now() - switchStart })
       onCloseSettingPopup?.()
       setTempPlayQuality(null)
       toast(t('切换音质失败：未获取到有效链接'))
@@ -134,6 +141,7 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
     try {
       await setPause()
       await applyAudioModeForQuality(actual)
+      appLog('quality:switch:done', { to: q, actual, ms: Date.now() - switchStart })
       setTempPlayQuality(actual)
       setResource(musicInfo, result.url, result.cacheKey, position)
       // 切换完成后再关设置弹窗，避免两次弹窗关闭叠加导致焦点乱跳
