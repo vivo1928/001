@@ -147,6 +147,8 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
       appLog('quality:switch:done', { to: q, actual, ms: Date.now() - switchStart })
       setTempPlayQuality(actual, musicInfo.id)
       setResource(musicInfo, result.url, result.cacheKey, position)
+      // 某些机型重建资源后会保持暂停态：显式恢复播放，避免"切完一直是暂停"
+      setTimeout(() => { void setPlay() }, 400)
       // 切换完成后再关设置弹窗，避免两次弹窗关闭叠加导致焦点乱跳
       onCloseSettingPopup?.()
     } catch (err: any) {
