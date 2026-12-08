@@ -26,6 +26,9 @@ const QUALITY_MAP: Record<LX.Quality, string> = {
 }
 
 // 音质显示顺序（低→高）
+// 已解析到的真实大小缓存（键：歌曲 id|音质），避免每次打开弹窗重复解析、减少失败抖动
+const sizeCache = new Map<string, string>()
+
 const QUALITY_DISPLAY_ORDER: LX.Quality[] = ['32k', '64k', '128k', '192k', '320k', 'ape', 'wav', 'flac', 'flac24bit', 'hires', 'atmos', 'atmos_plus', 'master']
 
 export interface DownloadQualityModalType {
@@ -64,6 +67,8 @@ export default forwardRef<DownloadQualityModalType>((_props, ref) => {
   const getFileSize = (quality: LX.Quality): string | null => {
     if (!musicInfo || !showFileSize) return null
     if (remoteSizes[quality]) return remoteSizes[quality]
+    const cached = sizeCache.get(`${musicInfo.id}|${quality}`)
+    if (cached) return cached
     // 先尝试 qualitys 数组
     const qualityInfo = musicInfo.meta.qualitys?.find(q => q.type === quality)
     if (qualityInfo?.size) return qualityInfo.size
@@ -109,7 +114,11 @@ export default forwardRef<DownloadQualityModalType>((_props, ref) => {
           const url = await getMusicUrl({ musicInfo, quality: q, isRefresh: false, allowToggleSource: false })
           if (!url) continue
           const bytes = await getRemoteFileSize(url)
-          if (bytes) setRemoteSizes(prev => ({ ...prev, [q]: formatFileSize(bytes) }))
+          if (bytes) {
+            const text = formatFileSize(bytes)
+            sizeCache.set(`${musicInfo.id}|${q}`, text)
+            setRemoteSizes(prev => ({ ...prev, [q]: text }))
+          }
         } catch {} finally {
           if (!cancelled) setResolving(prev => { const next = { ...prev }; delete next[q]; return next })
         }

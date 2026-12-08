@@ -103,7 +103,6 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
     setLoading(false)
     setQualities([])
     popupRef.current?.setVisible(false)
-    onCloseSettingPopup?.()
     setTimeout(() => {
       setVisible(false)
     }, 300)
@@ -127,6 +126,7 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
       if (result?.url) { actual = target; break }
     }
     if (!result?.url) {
+      onCloseSettingPopup?.()
       setTempPlayQuality(null)
       toast(t('切换音质失败：未获取到有效链接'))
       return
@@ -136,6 +136,8 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
       await applyAudioModeForQuality(actual)
       setTempPlayQuality(actual)
       setResource(musicInfo, result.url, result.cacheKey, position)
+      // 切换完成后再关设置弹窗，避免两次弹窗关闭叠加导致焦点乱跳
+      onCloseSettingPopup?.()
     } catch (err: any) {
       setTempPlayQuality(null)
       toast(t('切换音质失败：') + (err?.message ?? t('未知错误')))
