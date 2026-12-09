@@ -158,15 +158,6 @@ export function pushPlayDetailScreen(componentId: string, skipAnimation = false)
               ],
               elementTransitions: [
                 {
-                  // 头部不做透明度动画：native nav 动画被打断时会停在 alpha=0，
-                  // 导致返回/播放设置按钮肉眼看不见、读屏也点不到（只剩进度条可聚焦）
-                  id: NAV_SHEAR_NATIVE_IDS.playDetail_header,
-                  translationY: {
-                    from: -32, // Animate translationY from -32dp to 0dp
-                    duration: 300,
-                  },
-                },
-                {
                   id: NAV_SHEAR_NATIVE_IDS.playDetail_player,
                   alpha: {
                     from: 0, // We don't declare 'to' value as that is the element's current alpha value, here we're essentially animating from 0 to 1

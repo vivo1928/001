@@ -233,6 +233,8 @@
   "play_detail_quality": "音質",
   "play_detail_quality_title": "選擇音質",
   "play_detail_quality_loading": "正在獲取音質列表，請稍後…",
+  "play_detail_quality_switching": "正在切換音質",
+  "play_detail_quality_switching_wait": "正在切換音質，請稍候…",
   "play_detail_quality_current": "當前",
   "play_detail_quality_no_available": "暫無可用音質",
   "play_detail_quality_load_failed": "獲取音質列表失敗",

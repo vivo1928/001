@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, useRef, useState, useCallback } from 'react'
-import { View, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native'
+import { View, TouchableOpacity, ScrollView, ActivityIndicator, AccessibilityInfo } from 'react-native'
 import Popup, { type PopupType } from '@/components/common/Popup'
 import { useTheme } from '@/store/theme/hook'
 import Text from '@/components/common/Text'
@@ -44,6 +44,7 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
   const [visible, setVisible] = useState(false)
   const [loading, setLoading] = useState(false)
   const [qualities, setQualities] = useState<LX.Quality[]>([])
+  const switchPopupRef = useRef<PopupType>(null)
   const [musicInfo, setMusicInfo] = useState<LX.Music.MusicInfoOnline | null>(null)
   const [error, setError] = useState('')
 
@@ -114,6 +115,8 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
     setTimeout(() => { setVisible(false) }, 300)
 
     const switchStart = Date.now()
+    switchPopupRef.current?.setVisible(true)
+    AccessibilityInfo.announceForAccessibility?.(t('play_detail_quality_switching'))
     appLog('quality:switch:start', { from: getTempPlayQuality() ?? settingState.setting['player.playQuality'], to: q, source: musicInfo.source, id: musicInfo.id })
 
     const order: LX.Quality[] = ['master', 'atmos_plus', 'atmos', 'hires', 'flac24bit', 'flac', '320k', '128k']
@@ -133,6 +136,7 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
     }
     if (!result?.url) {
       appLog('quality:switch:fail', { to: q, ms: Date.now() - switchStart })
+      switchPopupRef.current?.setVisible(false)
       setTempPlayQuality(null)
       toast(t('切换音质失败：未获取到有效链接'))
       return
@@ -149,8 +153,10 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
       // 重建后恢复播放（playMusic 有 800ms 防抖，稍等再调）
       setTimeout(() => { void setPlay() }, 1000)
       appLog('quality:switch:done', { to: q, actual, ms: Date.now() - switchStart })
+      switchPopupRef.current?.setVisible(false)
     } catch (err: any) {
       appLog('quality:switch:error', { message: err?.message ?? String(err) })
+      switchPopupRef.current?.setVisible(false)
       setTempPlayQuality(null)
       toast(t('切换音质失败：') + (err?.message ?? t('未知错误')))
       void setPlay()
@@ -159,8 +165,9 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
 
   const currentQuality = getTempPlayQuality() ?? settingState.setting['player.playQuality']
 
-  return visible ? (
-    <Popup ref={popupRef} title={t('play_detail_quality_title')}>
+  return (
+    <>
+    {visible ? (<Popup ref={popupRef} title={t('play_detail_quality_title')}>
       <View style={styles.container}>
         {loading ? (
           <View style={styles.loadingWrap}>
@@ -195,11 +202,26 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
           </ScrollView>
         )}
       </View>
+    </Popup>) : null}
+    <Popup ref={switchPopupRef} title={t('play_detail_quality_switching')}>
+      <View style={styles.switchingWrap}>
+        <ActivityIndicator size="large" color={theme['c-primary']} />
+        <Text style={styles.switchingText}>{t('play_detail_quality_switching_wait')}</Text>
+      </View>
     </Popup>
-  ) : null
+    </>
+  )
 })
 
 const styles = createStyle({
+  switchingWrap: {
+    paddingTop: 24,
+    paddingBottom: 24,
+    alignItems: 'center',
+  },
+  switchingText: {
+    marginTop: 12,
+  },
   container: {
     minHeight: 120,
     paddingBottom: 20,

@@ -234,6 +234,8 @@
   "play_detail_quality": "Quality",
   "play_detail_quality_title": "Select Quality",
   "play_detail_quality_loading": "Loading quality list, please wait…",
+  "play_detail_quality_switching": "Switching quality",
+  "play_detail_quality_switching_wait": "Switching quality, please wait…",
   "play_detail_quality_current": "Current",
   "play_detail_quality_no_available": "No quality available",
   "play_detail_quality_load_failed": "Failed to load quality list",
