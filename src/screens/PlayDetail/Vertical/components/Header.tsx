@@ -1,4 +1,4 @@
-import { memo, useRef } from 'react'
+import { memo, useRef, useEffect } from 'react'
 
 import { View, StyleSheet } from 'react-native'
 
@@ -15,6 +15,7 @@ import { useStatusbarHeight } from '@/store/common/hook'
 import Btn from './Btn'
 import TimeoutExitBtn from './TimeoutExitBtn'
 import { useI18n } from '@/lang'
+import { appLog } from '@/utils/appLog'
 
 export const HEADER_HEIGHT = scaleSizeH(_HEADER_HEIGHT)
 
@@ -35,6 +36,9 @@ const Title = () => {
 export default memo(() => {
   const popupRef = useRef<SettingPopupType>(null)
   const statusBarHeight = useStatusbarHeight()
+  useEffect(() => {
+    appLog('playDetail:header:mount', { statusBarHeight, headerHeight: HEADER_HEIGHT })
+  }, [statusBarHeight])
   const t = useI18n()
 
   const back = () => {
