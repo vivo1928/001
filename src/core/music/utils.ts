@@ -18,7 +18,6 @@ import { extendQualityTypes } from '@/utils/musicSdk/utils'
 let tempPlayQuality: LX.Quality | null = null
 let tempPlayQualityId: string | null = null
 export const setTempPlayQuality = (q: LX.Quality | null, musicId?: string) => {
-  appLog('quality:temp', q, musicId)
   tempPlayQuality = q
   tempPlayQualityId = q ? (musicId ?? null) : null
 }
