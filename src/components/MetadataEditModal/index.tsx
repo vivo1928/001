@@ -21,6 +21,20 @@ export type {
   Metadata,
 }
 
+
+// 系统文件选择器返回的是文件管理器 provider 的 content:// URI，
+// 直接用它写标签会被 FileProvider 拒绝（requires provider be exported / grantUriPermission）。
+// 这里把 external_files/ 段还原成 /storage/emulated/0/... 的真实路径，
+// 用真实路径读写（App 已有存储权限），避免权限被拒。
+const toWritablePath = (uri: string) => {
+  if (!uri.startsWith('content://')) return uri
+  const marker = uri.indexOf('/external_files/')
+  if (marker < 0) return uri
+  const raw = uri.slice(marker + '/external_files'.length)
+  const decoded = decodeURIComponent(raw.split('?')[0])
+  return '/storage/emulated/0' + decoded
+}
+
 export interface MetadataEditType {
   show: (filePath: string) => void
 }
@@ -89,7 +103,7 @@ export default forwardRef<MetadataEditType, MetadataEditProps>((props, ref) => {
         _metadata.albumName != metadata.current.albumName
       ) {
         isUpdated ||= true
-        await writeMetadata(filePath.current, {
+        await writeMetadata(toWritablePath(filePath.current), {
           name: _metadata.name,
           singer: _metadata.singer,
           albumName: _metadata.albumName,
@@ -97,12 +111,12 @@ export default forwardRef<MetadataEditType, MetadataEditProps>((props, ref) => {
       }
       if (_metadata.pic != metadata.current.pic) {
         isUpdated ||= true
-        await writePic(filePath.current, _metadata.pic)
+        await writePic(toWritablePath(filePath.current), _metadata.pic)
         if (_metadata.pic.startsWith(TEMP_FILE_PATH)) void unlink(_metadata.pic)
       }
       if (_metadata.lyric != metadata.current.lyric) {
         isUpdated ||= true
-        await writeLyric(filePath.current, _metadata.lyric)
+        await writeLyric(toWritablePath(filePath.current), _metadata.lyric)
       }
     } catch (err: any) {
       log.error(`save (${filePath.current}) metadata failed: \n${err.message}`)
