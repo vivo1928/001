@@ -1,6 +1,6 @@
 import { memo, useRef, useEffect } from 'react'
 
-import { View, StyleSheet } from 'react-native'
+import { View, StyleSheet, StatusBar as RNStatusBar } from 'react-native'
 
 import { pop } from '@/navigation'
 import StatusBar from '@/components/common/StatusBar'
@@ -35,7 +35,10 @@ const Title = () => {
 
 export default memo(() => {
   const popupRef = useRef<SettingPopupType>(null)
-  const statusBarHeight = useStatusbarHeight()
+  // 再进播放详情时 common 状态里的状态栏高度可能还没就绪（返回 0），
+  // 头部就会顶到状态栏下面被完全遮住、读屏也摸不到。用原生常量兜底。
+  const sbHeight = useStatusbarHeight()
+  const statusBarHeight = sbHeight > 0 ? sbHeight : (RNStatusBar.currentHeight ?? 0)
   useEffect(() => {
     appLog('playDetail:header:mount', { statusBarHeight, headerHeight: HEADER_HEIGHT })
   }, [statusBarHeight])
