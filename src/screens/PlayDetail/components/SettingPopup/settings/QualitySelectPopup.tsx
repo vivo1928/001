@@ -7,10 +7,10 @@ import { useI18n } from '@/lang'
 import { createStyle, toast } from '@/utils/tools'
 import { getMusicUrl } from '@/core/music/online'
 import { appLog } from '@/utils/appLog'
-import { setResource, setPlay } from '@/plugins/player'
+import { setPlay } from '@/plugins/player'
+import { setMusicUrl } from '@/core/player/player'
 import { setTempPlayQuality, getTempPlayQuality } from '@/core/music/utils'
 import { applyAudioModeForQuality } from '@/core/music/audioMode'
-import playerState from '@/store/player/state'
 import settingState from '@/store/setting/state'
 
 const QUALITY_LABEL_MAP: Record<string, string> = {
@@ -113,7 +113,6 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
       setVisible(false)
     }, 300)
 
-    const position = playerState.progress.nowPlayTime
     const switchStart = Date.now()
     appLog('quality:switch:start', { from: getTempPlayQuality() ?? settingState.setting['player.playQuality'], to: q, source: musicInfo.source, id: musicInfo.id })
     const order: LX.Quality[] = ['master', 'atmos_plus', 'atmos', 'hires', 'flac24bit', 'flac', '320k', '128k']
@@ -144,9 +143,11 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
       // 先不暂停：setResource 内部按“替换当前曲目”处理（暂停→seek→播放），
       // 这样取到链接后直接接着放，失败时也保持原音质继续播
       await applyAudioModeForQuality(actual)
-      appLog('quality:switch:done', { to: q, actual, ms: Date.now() - switchStart })
+      appLog('quality:switch:done', { to: q, actual, ms: Date.now() - switchStart, url: String(result.url).slice(0, 120) })
       setTempPlayQuality(actual, musicInfo.id)
-      setResource(musicInfo, result.url, result.cacheKey, position)
+      // 走应用标准的“重新取链接并重建播放”路径：它内部会 setResource、写日志、处理播放状态，
+      // 直接调 setResource 在部分机型/场景下不会真正重建播放。
+      setMusicUrl(musicInfo, true)
       // 切换完成后再关设置弹窗，避免两次弹窗关闭叠加导致焦点乱跳
       onCloseSettingPopup?.()
     } catch (err: any) {
