@@ -58,6 +58,7 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
         requestAnimationFrame(() => popupRef.current?.setVisible(true))
       }
       setTimeout(() => {
+        appLog('quality:popup:open', { id: mi.id, source: mi.source })
         loadQualities(mi)
         // 后台预取各可用音质的 URL 存入缓存，点击切换时立即命中，无需等待网络请求
         const qualitys = mi.meta._qualitys ?? {}
@@ -103,6 +104,7 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
   }, [t])
 
   const handleSelect = useCallback(async (q: LX.Quality) => {
+    appLog('quality:switch:press', { to: q, hasMusic: !!musicInfo })
     if (!musicInfo) return
     setLoading(false)
     setQualities([])
