@@ -1,7 +1,26 @@
-# LX Music 移动版 · 第三方无障碍维护版
+<p align="center">
+  <a href="https://github.com/vivo1928/001">
+    <img width="200" src="https://raw.githubusercontent.com/vivo1928/001/main/doc/images/icon.png" alt="LX Music logo">
+  </a>
+</p>
 
-> 本仓库是 [LX Music 移动版](https://github.com/lyswhut/lx-music-mobile)（原作者：lyswhut）的**第三方非官方分支**，由个人独立维护。
-> 本分支与原作者无隶属关系，不代表原作者立场；原项目代码、版权与 Apache-2.0 许可归原作者及贡献者所有。
+<h1 align="center">LX Music 移动版</h1>
+
+<p align="center">
+  <b>第三方无障碍维护版</b><br>
+  基于 <a href="https://github.com/lyswhut/lx-music-mobile">lyswhut/lx-music-mobile</a> 的非官方分支
+</p>
+
+<p align="center">
+  <a href="https://github.com/vivo1928/001/releases"><img src="https://img.shields.io/github/v/release/vivo1928/001?label=release" alt="Release"></a>
+  <a href="https://github.com/vivo1928/001/actions/workflows/build-release.yml"><img src="https://github.com/vivo1928/001/actions/workflows/build-release.yml/badge.svg" alt="Build"></a>
+  <img src="https://img.shields.io/badge/platform-Android-green" alt="Android">
+  <img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License">
+</p>
+
+<p align="center">一个基于 React Native 开发的音乐软件 · 重点做好读屏与播放稳定性</p>
+
+---
 
 ## 项目定位
 
