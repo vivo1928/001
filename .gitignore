@@ -73,3 +73,6 @@ buck-out/
 # Local knowledge base (keep local only, do not commit)
 /.monkeycode/
 kw-decrypt-proxy/
+
+# 本地音源脚本（不纳入仓库）
+sources/
