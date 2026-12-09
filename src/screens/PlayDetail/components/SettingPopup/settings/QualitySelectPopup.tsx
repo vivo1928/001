@@ -6,8 +6,9 @@ import Text from '@/components/common/Text'
 import { useI18n } from '@/lang'
 import { createStyle, toast } from '@/utils/tools'
 import { getMusicUrl } from '@/core/music/online'
+import playerState from '@/store/player/state'
 import { appLog } from '@/utils/appLog'
-import { setPlay } from '@/plugins/player'
+import { setPause, setPlay, setResource } from '@/plugins/player'
 import { setMusicUrl } from '@/core/player/player'
 import { setTempPlayQuality, getTempPlayQuality } from '@/core/music/utils'
 import { applyAudioModeForQuality } from '@/core/music/audioMode'
@@ -104,23 +105,21 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
   }, [t])
 
   const handleSelect = useCallback(async (q: LX.Quality) => {
-    appLog('quality:switch:press', { to: q, hasMusic: !!musicInfo })
     if (!musicInfo) return
+    appLog('quality:switch:press', { to: q })
     setLoading(false)
     setQualities([])
     popupRef.current?.setVisible(false)
-    setTimeout(() => {
-      setVisible(false)
-    }, 300)
+    onCloseSettingPopup?.()
+    setTimeout(() => { setVisible(false) }, 300)
 
     const switchStart = Date.now()
     appLog('quality:switch:start', { from: getTempPlayQuality() ?? settingState.setting['player.playQuality'], to: q, source: musicInfo.source, id: musicInfo.id })
+
     const order: LX.Quality[] = ['master', 'atmos_plus', 'atmos', 'hires', 'flac24bit', 'flac', '320k', '128k']
-    const start = Math.max(0, order.indexOf(q))
-    const chain = order.slice(start)
+    const chain = order.slice(Math.max(0, order.indexOf(q)))
     let result: LX.Player.MusicUrlResult | null = null
     let actual: LX.Quality = q
-    // 依次尝试目标音质及更低档位，成功后再暂停切换，避免"点了没反应还暂停"
     for (const target of chain) {
       try {
         result = await getMusicUrl({ musicInfo, quality: target, isRefresh: false, allowToggleSource: false, onToggleSource: () => {} })
@@ -134,23 +133,24 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
     }
     if (!result?.url) {
       appLog('quality:switch:fail', { to: q, ms: Date.now() - switchStart })
-      onCloseSettingPopup?.()
       setTempPlayQuality(null)
       toast(t('切换音质失败：未获取到有效链接'))
       return
     }
+
+    const startPos = playerState.progress.nowPlayTime
+    appLog('quality:switch:got-url', { actual, ms: Date.now() - switchStart, url: String(result.url).slice(0, 120) })
     try {
-      // 先不暂停：setResource 内部按“替换当前曲目”处理（暂停→seek→播放），
-      // 这样取到链接后直接接着放，失败时也保持原音质继续播
-      await applyAudioModeForQuality(actual)
-      appLog('quality:switch:done', { to: q, actual, ms: Date.now() - switchStart, url: String(result.url).slice(0, 120) })
+      // 先停一下再重建资源，确保播放器真正换源（不停的话部分机型会继续放旧流）
+      await setPause()
       setTempPlayQuality(actual, musicInfo.id)
-      // 走应用标准的“重新取链接并重建播放”路径：它内部会 setResource、写日志、处理播放状态，
-      // 直接调 setResource 在部分机型/场景下不会真正重建播放。
-      setMusicUrl(musicInfo, true)
-      // 切换完成后再关设置弹窗，避免两次弹窗关闭叠加导致焦点乱跳
-      onCloseSettingPopup?.()
+      await applyAudioModeForQuality(actual)
+      setResource(musicInfo, result.url, result.cacheKey, startPos)
+      // 重建后恢复播放（playMusic 有 800ms 防抖，稍等再调）
+      setTimeout(() => { void setPlay() }, 1000)
+      appLog('quality:switch:done', { to: q, actual, ms: Date.now() - switchStart })
     } catch (err: any) {
+      appLog('quality:switch:error', { message: err?.message ?? String(err) })
       setTempPlayQuality(null)
       toast(t('切换音质失败：') + (err?.message ?? t('未知错误')))
       void setPlay()
