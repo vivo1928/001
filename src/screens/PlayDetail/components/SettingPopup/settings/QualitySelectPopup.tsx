@@ -143,7 +143,7 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
       // 这样取到链接后直接接着放，失败时也保持原音质继续播
       await applyAudioModeForQuality(actual)
       appLog('quality:switch:done', { to: q, actual, ms: Date.now() - switchStart })
-      setTempPlayQuality(actual)
+      setTempPlayQuality(actual, musicInfo.id)
       setResource(musicInfo, result.url, result.cacheKey, position)
       // 切换完成后再关设置弹窗，避免两次弹窗关闭叠加导致焦点乱跳
       onCloseSettingPopup?.()

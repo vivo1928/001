@@ -16,12 +16,21 @@ import { extendQualityTypes } from '@/utils/musicSdk/utils'
 // ── 单歌临时音质覆盖 ──
 // 播放详情页手动切换音质时设置，切歌后清空
 let tempPlayQuality: LX.Quality | null = null
-export const setTempPlayQuality = (q: LX.Quality | null) => {
-  appLog('quality:temp', q)
+let tempPlayQualityId: string | null = null
+export const setTempPlayQuality = (q: LX.Quality | null, musicId?: string) => {
+  appLog('quality:temp', q, musicId)
   tempPlayQuality = q
+  tempPlayQualityId = q ? (musicId ?? null) : null
 }
 export const getTempPlayQuality = (): LX.Quality | null => tempPlayQuality
-export const clearTempPlayQuality = () => { tempPlayQuality = null }
+export const clearTempPlayQuality = () => { tempPlayQuality = null; tempPlayQualityId = null }
+// 只有切到别的歌才清掉临时音质；同一首歌重建资源（切换音质）时保留，
+// 否则切完音质会被这次“重建播放”当成换歌清空，UI 又显示回设置里的 320K
+export const clearTempPlayQualityIfChanged = (musicId?: string) => {
+  if (!tempPlayQuality) return
+  if (musicId && tempPlayQualityId && musicId === tempPlayQualityId) return
+  clearTempPlayQuality()
+}
 
 
 const getOtherSourcePromises = new Map()

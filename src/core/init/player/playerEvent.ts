@@ -5,7 +5,7 @@ import { isActive } from '@/utils/tools'
 import BackgroundTimer from 'react-native-background-timer'
 import playerState from '@/store/player/state'
 import { setNowPlayTime } from '@/core/player/progress'
-import { clearTempPlayQuality } from '@/core/music/utils'
+import { clearTempPlayQuality, clearTempPlayQualityIfChanged } from '@/core/music/utils'
 import { log } from '@/utils/log'
 
 
@@ -199,7 +199,7 @@ export default () => {
       bufferingTimer = null
     }
     clearLoadingTimeout()
-    clearTempPlayQuality()
+    clearTempPlayQualityIfChanged(playerState.playMusicInfo.musicInfo?.id)
   }
 
   // const handlePlayedStop = () => {
