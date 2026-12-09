@@ -28,7 +28,8 @@ export const clearTempPlayQuality = () => { tempPlayQuality = null; tempPlayQual
 // 否则切完音质会被这次“重建播放”当成换歌清空，UI 又显示回设置里的 320K
 export const clearTempPlayQualityIfChanged = (musicId?: string) => {
   if (!tempPlayQuality) return
-  if (musicId && tempPlayQualityId && musicId === tempPlayQualityId) return
+  // 只有确定切到了另一首歌才清；id 缺失（重建播放过程中）不能当作换歌
+  if (!musicId || !tempPlayQualityId || musicId === tempPlayQualityId) return
   clearTempPlayQuality()
 }
 
