@@ -1,30 +1,42 @@
 # 交接说明（给新会话）
 
-> 用途：换会话后让新的 AI 快速接上进度。最后更新：2026-12-10
+> 用途：换会话后让新的 AI 快速接上进度。最后更新：2026-12-10 晚
 
 ## 项目
 - 仓库：`/root/workspace/001`（GitHub: `vivo1928/001`，LX Music 移动版第三方无障碍维护分支）
-- 默认分支 `main`，构建由 GitHub Actions `Build Release` 自动生成，tag 形如 `v1.9.2-<run_number>`
-- APK 下载到 `/sdcard/Download/DSH-Go/lxmusic-<run>.apk`；下载脚本 `/root/workspace/dl-fast.py`（代理优先）、`dl-direct.py`（夜间直连）
+- 默认分支 `main`，构建由 GitHub Actions `Build Release` 自动生成，tag 形如 `v1.9.4-<run_number>`；run 是 release workflow 自己的计数器（上一版 668 已装，当前 HEAD 即将同步发版）
+- APK 下载到 `/sdcard/Download/DSH-Go/lxmusic-<run>.apk`；下载优先 `/root/workspace/lx-auto-release.py`（等 CI + sha256 校验），其次 `dl-fast.py`（代理）、`dl-direct.py`（夜间直连）
+- **全局地图**：`doc/项目总览.md`；分主题细节：`doc/notes/core-arch.md`（应用层）、`fork-diff.md`（vs 上游与补丁）、`music-sdk.md`（音源/自定义源）、`ops-testing.md`（CI/测试/交付）
+- **版本号恒定**：同步上游后为 1.9.4 / versionCode 82，之后所有构建仍是这一对值，安装器会显示「1.9.4 → 1.9.4」；装机验收只能靠 sha256、`lx-app.log` 新日志行或行为复测，**不能看版本号**
+- 已同步上游 v1.9.4（2026-12-10）：逐项核查与移植说明见 `doc/notes/upstream-sync-1.9.4.md`；上游最新仍是 1.9.4
 
-## 已修复并验证
+## 668 装机（2026-12-10 23:0x）
+- 路径：文件管理 → `lxmusic-668.apk`（21:40，24,130,545 B）→ 安装器「继续安装」→ 右上 `︙ → 单次安装授权` → 「仍然安装」→ 指纹验证 → 完成页；装完应用重启、日志轮转（`/sdcard/lx-app.log`）
+- 安装器已走到完成页，包 = 668；因版本号不变，装上的构建号无法在 App 内确认
+
+## 已修复并验证（早前会话）
 - 切换音质真正生效（暂停→换源→恢复），标签显示所选档位；切换时弹「正在切换音质」并播报
 - 播放详情页头部（返回/定时/播放设置）不再被状态栏遮挡/从无障碍树消失（状态栏高度兜底）
 - 本地歌曲保存标签/封面/歌词的 FileProvider 权限失败（content:// URI 还原为真实路径）
 - 酷狗搜索结果按「歌名+歌手」去重；咪咕搜索去重 + 按播放档位热度排序
 - 自定义源在线导入弹窗偶发退回设置页（菜单收起后再弹）
 
-## 待验证（装机后）
-- 668：咪咕搜索热度排序、酷狗去重、导入弹窗；装好后搜「周杰伦/王力宏」看顺序
+## 待验证（新版装机后，需人工/行为复测）
+- 668 遗留：咪咕搜索热度排序（搜「周杰伦/王力宏」看顺序）、酷狗去重、导入弹窗是否还退回设置页
 - 网易云母带/Hi-Res 声明是否显示（音源已改）
+- **1.9.4 同步项**：① 网易云歌单能否正常加载（本轮改走 eapi）② 带 `[mm:ss.x]` 一位小数的歌词时间是否准确 ③ 设置里开「启用音频卸载」后杀进程重启，开关是否保持开启
+- 结论要回写到本文件或实测报告；目前没有回写
 
 ## 本地音源
 - 源码：`/root/workspace/lx-src/xinglan-fast.js`，名称「雨欣」，版本 `4.0.3`
-- 部署副本：`/sdcard/Download/DSH-Go/lx-sources/all/juhe-local.js`
+- 部署副本：`/sdcard/Download/DSH-Go/lx-sources/all/juhe-local.js`（与源码字节相同）
 - 本地服务：`python3 /root/workspace/lx-serve.py`（127.0.0.1:8899，无缓存）
 - 客户端导入地址：`http://127.0.0.1:8899/juhe-local.js?v=<时间戳>`
 - 音源文件不进仓库（`.gitignore` 已有 `sources/`）
+- 已知：内置五源只做元数据，没有内置取链；**能否播放完全取决于已激活的自定义源**；脚本声明的 `qs`（汽水）被 App 白名单丢弃，实际不可用
 
 ## 已知阻塞
-- DSH Go 手机操控被「上次任务中断」状态卡住，`phone_*` 全部被拒；需新会话或用户手动安装
+- 手机操控 `mcp__phone__*` 可用；`android_shell` 需用户先在 App 里开 Shizuku 或 ADB（未开时 `connectFailed`），不要重试/切后端
+- 安装器的指纹/签名冲突、卸载确认等必须 `handoff` 给用户
+- 本机 Ubuntu 出不了 APK（无 JDK/SDK/NDK/node_modules）；`scripts/termux-build.sh` 是给 Termux 的
 - 装机后日志：`/sdcard/lx-app.log`（关键行：`quality:switch:*`、`userapi:play url`、`playDetail:header:mount`）
