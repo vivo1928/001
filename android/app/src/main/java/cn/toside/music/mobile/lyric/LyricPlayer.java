@@ -205,7 +205,11 @@ public class LyricPlayer {
               seconds = timeArr[0];
               if (timeArr.length > 1) {
                 String msStr = timeArr[1];
-                if (!isMsTime) msStr = padEnd(msStr, 3, '0');
+                if (!isMsTime) {
+                  // 上游 1.9.3：一位小数按「0d0」、两位小数补一个 0，修掉部分歌词时间标签解析错误
+                  if (msStr.length() == 1) msStr = "0" + msStr;
+                  msStr = msStr + "0";
+                }
                 milliseconds = msStr;
               }
             }
