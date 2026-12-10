@@ -39,10 +39,13 @@ export default ({ btnStyle }: BtnProps) => {
       return
     }
 
+    // 下拉菜单本身是 Modal，若在同一帧里立刻再弹一个 Modal，
+    // 部分机型会出现“弹窗刚出现就被吞掉、直接退回设置页”的情况。
+    // 等下拉菜单收起后再打开导入弹窗。
     if (action == 'local') {
-      scriptImportExportRef.current?.import()
+      setTimeout(() => { scriptImportExportRef.current?.import() }, 260)
     } else {
-      scriptImportOnlineRef.current?.show()
+      setTimeout(() => { scriptImportOnlineRef.current?.show() }, 260)
     }
   }
 
