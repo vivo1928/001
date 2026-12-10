@@ -66,19 +66,36 @@ export default {
     }
   },
   handleResult(rawData) {
-    let ids = new Set()
+    const ids = new Set()
+    // 同名同歌手的多个 hash（不同音质/不同音源拷贝）在酷狗搜索里会重复返回，
+    // 之前只按 hash 去重，导致第一页大量「同一首歌」占满，看起来像乱序。
+    // 这里按「歌名 + 歌手」再合并一次，并保留第一个（酷狗返回顺序本身就是热度）。
+    const byName = new Map()
     const list = []
-    rawData.forEach(item => {
-      const key = item.Audioid + item.FileHash
-      if (ids.has(key)) return
-      ids.add(key)
-      list.push(this.filterData(item))
-      for (const childItem of item.Grp ?? []) {
-        const key = childItem.Audioid + childItem.FileHash
-        if (ids.has(key)) continue
-        ids.add(key)
-        list.push(this.filterData(childItem))
+    const add = (raw) => {
+      const hashKey = raw.Audioid + raw.FileHash
+      if (ids.has(hashKey)) return
+      ids.add(hashKey)
+      const api = this.filterData(raw)
+      const nameKey = api.name.toLowerCase() + '|' + api.singer.toLowerCase()
+      const exist = byName.get(nameKey)
+      if (exist) {
+        // 合并音质选项：同一首歌的不同 hash 里可能有的带无损、有的只有 320k
+        for (const t of api.types) {
+          if (!exist._types[t.type]) {
+            exist.types.push(t)
+            exist._types[t.type] = t
+          }
+        }
+        if (!exist.hash && api.hash) exist.hash = api.hash
+        return
       }
+      byName.set(nameKey, api)
+      list.push(api)
+    }
+    rawData.forEach(item => {
+      add(item)
+      for (const childItem of item.Grp ?? []) add(childItem)
     })
     return list
   },
