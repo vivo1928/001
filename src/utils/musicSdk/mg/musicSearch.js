@@ -209,6 +209,21 @@ export default {
     // console.log(rawData)
     const list = []
     const ids = new Set()
+    // 咪咕搜索接口不提供播放量字段，但 tags 里会有「累积播放500w至9999999」这类档位，
+    // 用它算热度分，让列表更接近「最热优先」；没有 tag 的保持原顺序排在后面。
+    const parsePlayScore = (tags) => {
+      if (!Array.isArray(tags)) return 0
+      let score = 0
+      for (const tag of tags) {
+        const m = /播放([\d.]+)([wW万]|亿)/.exec(String(tag))
+        if (!m) continue
+        let n = parseFloat(m[1])
+        if (m[2] === '亿') n *= 10000
+        if (String(tag).includes('累积')) score = Math.max(score, n)
+        else score = Math.max(score, n / 1000)
+      }
+      return score
+    }
 
     rawData.forEach(item => {
       item.forEach(data => {
@@ -272,6 +287,7 @@ export default {
           types,
           _types,
           typeUrl: {},
+          _hotScore: parsePlayScore(data.tags),
         })
       })
     })
@@ -294,6 +310,9 @@ export default {
       seenNames.set(key, item)
       merged.push(item)
     }
+    merged.forEach((item, idx) => { item._order = idx })
+    merged.sort((a, b) => (b._hotScore - a._hotScore) || (a._order - b._order))
+    merged.forEach(item => { delete item._hotScore; delete item._order })
     return merged
   },
   search(str, page = 1, limit, retryNum = 0) {
