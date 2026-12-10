@@ -275,7 +275,26 @@ export default {
         })
       })
     })
-    return list
+    // 咪咕同一首歌会以不同 copyrightId 重复返回（不同音质/不同版权条目），
+    // 只按 copyrightId 去重会残留大量重复项，这里再按「歌名 + 歌手」合并。
+    const merged = []
+    const seenNames = new Map()
+    for (const item of list) {
+      const key = item.name.toLowerCase() + '|' + item.singer.toLowerCase()
+      const exist = seenNames.get(key)
+      if (exist) {
+        for (const t of item.types) {
+          if (!exist._types[t.type]) {
+            exist.types.push(t)
+            exist._types[t.type] = t
+          }
+        }
+        continue
+      }
+      seenNames.set(key, item)
+      merged.push(item)
+    }
+    return merged
   },
   search(str, page = 1, limit, retryNum = 0) {
     if (++retryNum > 3) return Promise.reject(new Error('try max num'))
