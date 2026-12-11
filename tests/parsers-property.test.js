@@ -10,6 +10,7 @@ const kg = loadModule('src/utils/musicSdk/kg/musicSearch.js', {
 }).default
 const wy = loadModule('src/utils/musicSdk/wy/musicSearch.js', {
   '../../index': indexMock,
+  '../../request': { httpFetch: () => { throw new Error('不应联网') } },
   './utils/index': { eapiRequest: () => { throw new Error('不应联网') } },
 }).default
 const kw = loadModule('src/utils/musicSdk/kw/musicSearch.js', {
