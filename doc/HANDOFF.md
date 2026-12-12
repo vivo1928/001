@@ -14,7 +14,13 @@
 - **versionName 必须与上游最新版本一致**（当前上游 1.9.4），本地修复**只递增 versionCode** 和构建号；上游发 1.9.x 时 versionName 才跟着改
 - 构建号在 tag / 文件名里：`v1.9.4-<run_number>`；安装器显示同名版本不代表没换包，验收看构建号/行为/日志
 
-## 最新装机：674（v1.9.4，2026-12-12 18:47）
+## 最新装机：675（v1.9.4，2026-12-12 19:26）
+- 包：`/sdcard/Download/DSH-Go/lxmusic-675.apk`（24,134,005 B，tag `v1.9.4-675`，versionCode 87）
+- 修复智能预缓存命中不了：播放前先查磁盘（目标音质→歌曲声明音质→全部音质），命中即占位 URL 起播；新增 `cache hit` 日志
+- 真机验证：启动恢复播放出现 `userapi:cache hit {"quality":"320k"...}` 且 `play url` 为 `lx-cache-hit.invalid/...`
+- 平板安装包：`/sdcard/音乐下载/LXMusic-1.9.4-675.apk`
+
+## 上一版：674（v1.9.4，2026-12-12 18:47）
 - 包：`/sdcard/Download/DSH-Go/lxmusic-674.apk`（24,132,565 B，tag `v1.9.4-674`，versionCode 86）
 - 修复两个崩溃：① RLV 空数据（y of undefined）② `useRecycler` 早于 `rowList` 定义（Babel const→var 后读到 undefined.length，673 引入的回归）
 - 另给 recyclerlistview 打 4 处防御补丁（CI 日志已确认 patch OK），第 5 处 getOffsetForIndex 的幂等标记已修正，下次构建生效
