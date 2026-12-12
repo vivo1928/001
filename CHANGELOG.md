@@ -6,6 +6,12 @@ Project versioning adheres to [Semantic Versioning](http://semver.org/).
 Commit convention is based on [Conventional Commits](http://conventionalcommits.org).
 Change log format is based on [Keep a Changelog](http://keepachangelog.com/).
 
+## [1.9.6] - 2026-12-12
+
+### 修复
+
+- 修复读屏模式下打开排行榜等列表页时的崩溃：`TypeError: Cannot read property 'y' of undefined`（`recyclerlistview` 4.2.3 动态数据/布局错位的已知问题）。读屏列表路径暂时回退到 FlatList（`USE_RECYCLERLIST=false`），先保证稳定，后续再重做 RLV 的数据源/布局接入
+
 ## [1.9.5] - 2026-12-11
 
 ### 修复

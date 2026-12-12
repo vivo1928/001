@@ -20,7 +20,10 @@ import { useSettingValue } from '@/store/setting/hook'
 
 // 读屏时是否使用 RecyclerListView（cell 回收 + 最小重渲染，滚动时主线程负担小，无障碍更顺）
 // 若该方案失效，改此值为 false 即可整体回退到原版 FlatList
-const USE_RECYCLERLIST = true
+// 2026-12-12：平板读屏打开排行榜时崩溃在 RecyclerListView 内部
+// （TypeError: Cannot read property 'y' of undefined，recyclerlistview 4.2.3 已知的动态数据/布局错位问题），
+// 先整体回退 FlatList，等把 RLV 数据源/布局改造稳定后再打开
+const USE_RECYCLERLIST = false
 
 // 滚动预加载：离列表底部还剩多少像素就提前触发加载下一页（约 6 行），
 // 不用等滚到最底部才加载，配合 onEndReached 兜底
