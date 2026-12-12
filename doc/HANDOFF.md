@@ -14,7 +14,12 @@
 - **versionName 必须与上游最新版本一致**（当前上游 1.9.4），本地修复**只递增 versionCode** 和构建号；上游发 1.9.x 时 versionName 才跟着改
 - 构建号在 tag / 文件名里：`v1.9.4-<run_number>`；安装器显示同名版本不代表没换包，验收看构建号/行为/日志
 
-## 最新装机：675（v1.9.4，2026-12-12 19:26）
+## 最新装机：676（v1.9.4，2026-12-12 20:02）
+- 包：`/sdcard/Download/DSH-Go/lxmusic-676.apk`（24,134,001 B，tag `v1.9.4-676`，versionCode 88）
+- 修复缓存上限单位笔误：`MaxCache` 上限改为按 MB 的 1TB（原写法是字节数当 MB 比，等于不设限）；新增静态回归测试
+- 平板安装包：`/sdcard/音乐下载/LXMusic-1.9.4-676.apk`
+
+## 上一版：675（v1.9.4，2026-12-12 19:26）
 - 包：`/sdcard/Download/DSH-Go/lxmusic-675.apk`（24,134,005 B，tag `v1.9.4-675`，versionCode 87）
 - 修复智能预缓存命中不了：播放前先查磁盘（目标音质→歌曲声明音质→全部音质），命中即占位 URL 起播；新增 `cache hit` 日志
 - 真机验证：启动恢复播放出现 `userapi:cache hit {"quality":"320k"...}` 且 `play url` 为 `lx-cache-hit.invalid/...`
