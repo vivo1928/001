@@ -211,8 +211,6 @@ export default forwardRef<ListType, ListProps>(({ onRefresh, onLoadMore, onOpenD
     return list
   }, [currentList, rowInfo])
 
-  // 读屏时使用 RecyclerListView：按行重组数据，每行是一个横向容器
-  const useRecycler = USE_RECYCLERLIST && screenReaderEnabled && width > 0 && rowList.length > 0
   // 行数组：每个元素是 { id, startIndex, items: ListInfoItem[] }，items 为该行内的卡片
   const rowList = useMemo(() => {
     const rows: Array<{ id: string, startIndex: number, items: ListInfoItem[] }> = []
@@ -226,6 +224,9 @@ export default forwardRef<ListType, ListProps>(({ onRefresh, onLoadMore, onOpenD
     }
     return rows
   }, [list, rowInfo.num])
+  // 读屏时使用 RecyclerListView：按行重组数据，每行是一个横向容器
+  // 注意：必须放在 rowList 定义之后，否则 Babel 把 const 降级为 var 时会读到 undefined.length（曾因此崩溃）
+  const useRecycler = USE_RECYCLERLIST && screenReaderEnabled && width > 0 && rowList.length > 0
   const recyclerDataProvider = useMemo(
     () => new DataProvider((r1, r2) => r1 !== r2).cloneWithRows(rowList),
     [rowList],

@@ -561,5 +561,30 @@ const rootPath = path.join(__dirname, './')
     '    repositories {\n        // jcenter() removed in Gradle 9\n        mavenCentral()\n    }',
     '// jcenter() removed in Gradle 9')
 
+  // recyclerlistview 4.2.3 在布局表出现空洞/空数据时会在内部对 undefined 取 .y/.length 崩溃
+  // （上游 issue #640，2021 年至今未修）。这里在安装期给库源码打防御补丁：
+  // 布局项缺失时跳过而不是崩溃，列表仍能正常渲染。
+  const rlvRN = path.join(rootPath, 'node_modules/recyclerlistview/dist/reactnative')
+  await applyNamedPatch(path.join(rlvRN, 'core/ViewabilityTracker.js'), 'recyclerlistview _setRelevantBounds guard',
+    '    ViewabilityTracker.prototype._setRelevantBounds = function (itemRect, relevantDim) {\n        if (this._isHorizontal) {',
+    '    ViewabilityTracker.prototype._setRelevantBounds = function (itemRect, relevantDim) {\n        if (!itemRect) return;\n        if (this._isHorizontal) {',
+    'if (!itemRect) return;\n        if (this._isHorizontal) {')
+  await applyNamedPatch(path.join(rlvRN, 'core/ViewabilityTracker.js'), 'recyclerlistview _checkIntersectionAndReport guard',
+    '        var itemRect = this._layouts[index];\n        var isFound = false;',
+    '        var itemRect = this._layouts[index];\n        if (!itemRect) return false;\n        var isFound = false;',
+    'if (!itemRect) return false;')
+  await applyNamedPatch(path.join(rlvRN, 'core/ViewabilityTracker.js'), 'recyclerlistview binary search guard',
+    '            var itemRect = _this._layouts[index];\n            _this._setRelevantBounds(itemRect, _this._relevantDim);',
+    '            var itemRect = _this._layouts[index];\n            if (!itemRect) return _this._relevantDim.end || 0;\n            _this._setRelevantBounds(itemRect, _this._relevantDim);',
+    'if (!itemRect) return _this._relevantDim.end || 0;')
+  await applyNamedPatch(path.join(rlvRN, 'core/RecyclerListView.js'), 'recyclerlistview renderRow layout guard',
+    '            var itemRect = this._virtualRenderer.getLayoutManager().getLayouts()[dataIndex];\n            var data = this.props.dataProvider.getDataForIndex(dataIndex);',
+    '            var itemRect = this._virtualRenderer.getLayoutManager().getLayouts()[dataIndex];\n            if (!itemRect) return null;\n            var data = this.props.dataProvider.getDataForIndex(dataIndex);',
+    'if (!itemRect) return null;')
+  await applyNamedPatch(path.join(rlvRN, 'core/layoutmanager/LayoutManager.js'), 'recyclerlistview getOffsetForIndex guard',
+    '    WrapGridLayoutManager.prototype.getOffsetForIndex = function (index) {\n        if (this._layouts.length > index) {\n            return { x: this._layouts[index].x, y: this._layouts[index].y };',
+    '    WrapGridLayoutManager.prototype.getOffsetForIndex = function (index) {\n        if (this._layouts.length > index) {\n            var layout = this._layouts[index];\n            if (!layout) return { x: 0, y: 0 };\n            return { x: layout.x, y: layout.y };',
+    'var layout = this._layouts[index];')
+
   console.log('\nDependencies patch finished.\n')
 })()

@@ -1,0 +1,32 @@
+const { test } = require('node:test')
+const assert = require('node:assert')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8')
+
+// 回归：Babel 把 const 降级成 var 后没有 TDZ，
+// 若 useRecycler 在 rowList 之前引用 rowList.length 会得到 undefined.length 崩溃
+test('Songlist：useRecycler 必须在 rowList 定义之后，且带非空守卫', () => {
+  const src = read('src/screens/Home/Views/SongList/components/Songlist/List.tsx')
+  const rowListAt = src.indexOf('const rowList = useMemo(')
+  const useRecyclerAt = src.indexOf('const useRecycler =')
+  assert.ok(rowListAt >= 0, '缺少 rowList 定义')
+  assert.ok(useRecyclerAt >= 0, '缺少 useRecycler 定义')
+  assert.ok(rowListAt < useRecyclerAt, 'useRecycler 不能早于 rowList 定义（会读 undefined.length）')
+  const line = src.slice(useRecyclerAt).split('\n')[0]
+  assert.match(line, /rowList\.length\s*>\s*0/, 'useRecycler 需要 rowList.length > 0 守卫')
+})
+
+test('OnlineList：useRecycler 带非空守卫，避免 RLV 空数据崩溃', () => {
+  const src = read('src/components/OnlineList/List.tsx')
+  const line = src.split('\n').find(l => l.includes('const useRecycler ='))
+  assert.ok(line, '缺少 useRecycler 定义')
+  assert.match(line, /currentList\.length\s*>\s*0/, 'useRecycler 需要 currentList.length > 0 守卫')
+})
+
+test('recyclerlistview 防御补丁在 dependencies-patch.js 中注册', () => {
+  const src = read('dependencies-patch.js')
+  assert.match(src, /recyclerlistview _setRelevantBounds guard/)
+  assert.match(src, /recyclerlistview renderRow layout guard/)
+})
