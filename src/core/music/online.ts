@@ -46,20 +46,30 @@ export const setPic = (datas: {
 }
  */
 
+// 固定的音质高低顺序（高 → 低）。降级链按这个顺序生成，不依赖自定义源脚本声明数组的先后，
+// 避免脚本把档位写乱序时预取/播放降级到错误档位
+const QUALITY_DESC = ['master', 'atmos_plus', 'atmos', 'hires', 'flac24bit', 'flac', '320k', '192k', '128k', '64k', '32k', 'ape', 'wav']
+const qualityRank = (q: string) => {
+  const i = QUALITY_DESC.indexOf(q)
+  return i < 0 ? QUALITY_DESC.length : i
+}
+
 /**
- * 音质降级顺序：从首选音质开始，按 qualityList 顺序向更低音质递减
+ * 音质降级顺序：从首选音质开始，只向下降低（不会升到更高档）。
+ * 顺序按固定档位表排序，源声明里有的低档全部保留。
  */
 export const buildQualityFallbackOrder = (targetQuality: LX.Quality, musicInfo: LX.Music.MusicInfoOnline): string[] => {
-  const list: string[] = (global.lx.qualityList as Partial<Record<string, string[]>> | undefined)?.[musicInfo.source] ?? []
-  const order: string[] = [targetQuality]
-  if (!list.length) return order
-  const idx = list.indexOf(targetQuality)
-  if (idx >= 0) {
-    for (let i = idx - 1; i >= 0; i--) order.push(list[i])
-  } else {
-    for (let i = list.length - 1; i >= 0; i--) order.push(list[i])
-  }
-  return order
+  const list = (global.lx.qualityList as Partial<Record<string, string[]>> | undefined)?.[musicInfo.source]
+  if (!list?.length) return [targetQuality]
+  const targetRank = qualityRank(targetQuality)
+  const lower = [...new Set(list)]
+    .filter(q => q != targetQuality)
+    .filter(q => {
+      const rank = qualityRank(q)
+      return rank >= targetRank && rank < QUALITY_DESC.length
+    })
+    .sort((a, b) => qualityRank(a) - qualityRank(b))
+  return [targetQuality, ...lower]
 }
 
 /**

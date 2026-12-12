@@ -183,3 +183,22 @@ test('C3: 预取场景（forPlayback=false）不做播放侧缓存短路', async
   const mod = buildModule().getMusicUrl
   await assert.rejects(() => mod({ musicInfo, isRefresh: false, forPlayback: false }), /获取链接失败/)
 })
+
+test('D1: 降级顺序按固定档位表，不依赖自定义源声明数组的写法', () => {
+  global.lx = { qualityList: { kg: ['flac24bit', '128k', 'master', '320k', 'flac', 'hires', 'atmos'] } }
+  const mod = buildModule()
+  assert.deepStrictEqual(
+    mod.buildQualityFallbackOrder('master', musicInfo),
+    ['master', 'atmos', 'hires', 'flac24bit', 'flac', '320k', '128k'],
+  )
+  assert.deepStrictEqual(
+    mod.buildQualityFallbackOrder('flac', musicInfo),
+    ['flac', '320k', '128k'],
+  )
+  // 不升档：目标 320k 时高位的 flac/hires 不进入降级链
+  assert.deepStrictEqual(
+    mod.buildQualityFallbackOrder('320k', musicInfo),
+    ['320k', '128k'],
+  )
+  global.lx = { qualityList: { kg: ['128k', '320k', 'flac'] } }
+})
