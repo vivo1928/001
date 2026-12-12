@@ -18,6 +18,8 @@ const stub = {
   randomQueue: [],
   cachedKeys: new Set(),
   resolveImpl: async(musicInfo) => ({ url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:kg:320k:${musicInfo.id}` }),
+  targetQuality: '320k',
+  resolveCalls: [],
   prefetched: [],
   cancelled: 0,
 }
@@ -37,9 +39,10 @@ const buildModule = () => loadModule('src/core/cache/smartCache.ts', {
     setTimeout: (fn) => { stub.timerFn = fn; return 1 },
     clearTimeout: () => { stub.timerFn = null },
   },
-  '@/core/music': { getMusicUrl: async({ musicInfo }) => stub.resolveImpl(musicInfo) },
+  '@/core/music': { getMusicUrl: async({ musicInfo, quality }) => { stub.resolveCalls.push(quality); return stub.resolveImpl(musicInfo, quality) } },
+  '@/core/music/online': { buildQualityFallbackOrder: (target) => (target == 'flac' ? ['flac', '320k', '128k'] : [target, '128k']) },
   '@/utils/data': { getPlayCacheKey: (m, q) => `lx:${m.source}:${q}:${m.id}` },
-  '@/core/music/utils': { getPlayQuality: () => '320k' },
+  '@/core/music/utils': { getPlayQuality: () => stub.targetQuality },
   '@/plugins/player/utils': { isCached: async(key) => stub.cachedKeys.has(key) },
   '@/core/player/randomQueue': { getRandomQueue: async(count) => stub.randomQueue.slice(0, count) },
   '@/utils/listManage': { getListMusicSync: () => stub.list },
@@ -216,4 +219,29 @@ test('导入面回归：smartCache 具名导入与真实模块导出一致（防
     }
   }
   assert.ok(checked > 0, '未解析到任何具名导入')
+})
+
+test('预取按设置的音质逐级降级：先请求目标音质，失败才降级', async() => {
+  stub.list = makeList(3)
+  stub.playerState.playInfo.playerPlayIndex = 0
+  stub.setting['player.togglePlayMethod'] = 'listLoop'
+  stub.setting['player.playQuality'] = 'flac'
+  stub.targetQuality = 'flac'
+  stub.setting['player.cacheAheadCount'] = 1
+  stub.cachedKeys = new Set()
+  stub.resolveCalls = []
+  stub.prefetched = []
+  // 目标 flac 解析失败，320k 成功
+  stub.resolveImpl = async(musicInfo, quality) => {
+    if (quality == 'flac') throw new Error('flac unavailable')
+    return { url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:kg:${quality}:${musicInfo.id}` }
+  }
+  const mod = buildModule()
+  await mod.runWindow()
+  assert.deepStrictEqual(stub.resolveCalls, ['flac', '320k'], '应先试 flac，失败再试 320k')
+  assert.strictEqual(stub.prefetched.length, 1)
+  assert.strictEqual(stub.prefetched[0].cacheKey, 'lx:kg:320k:s1')
+  // 复原
+  stub.setting['player.playQuality'] = '320k'
+  stub.targetQuality = '320k'
 })

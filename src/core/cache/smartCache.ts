@@ -4,6 +4,7 @@ import BackgroundTimer from 'react-native-background-timer'
 import { getMusicUrl } from '@/core/music'
 import { getPlayCacheKey } from '@/utils/data'
 import { getPlayQuality } from '@/core/music/utils'
+import { buildQualityFallbackOrder } from '@/core/music/online'
 import { isCached } from '@/plugins/player/utils'
 import { getRandomQueue } from '@/core/player/randomQueue'
 import { getListMusicSync } from '@/utils/listManage'
@@ -107,16 +108,30 @@ const prefetchOne = async(musicInfo: LX.Player.PlayMusicInfo['musicInfo'], token
   userApiLog('smartcache check', { id: onlineInfo.id, source: onlineInfo.source, quality: targetQuality, cached })
   if (cached || token != runToken) return
 
-  // 与播放一致的解析链路：失败会自动换源（allowToggleSource）
-  const resolveUrl = async(isRefresh: boolean) => getMusicUrl({
-    musicInfo: onlineInfo,
-    isRefresh,
-    forPlayback: false,
-    allowToggleSource: true,
-    onToggleSource: (target) => {
-      userApiLog('smartcache toggle source', { from: onlineInfo.source, to: target?.source })
-    },
-  }).catch(() => null)
+  // 按设置的目标音质优先缓存：只有目标档拿不到时才逐级降级（无损→320k→128k），
+  // 不能用播放侧"候选音质竞速"（谁先返回用谁），否则 flac 可用时也可能先缓存 320k，
+  // 与"设置里选了无损就缓存无损"的语义不符。
+  const resolveUrl = async(isRefresh: boolean) => {
+    const qualities = buildQualityFallbackOrder(targetQuality, onlineInfo) as LX.Quality[]
+    for (const q of qualities) {
+      if (token != runToken) return null
+      const result = await getMusicUrl({
+        musicInfo: onlineInfo,
+        quality: q,
+        isRefresh,
+        forPlayback: false,
+        allowToggleSource: true,
+        onToggleSource: (target: any) => {
+          userApiLog('smartcache toggle source', { from: onlineInfo.source, to: target?.source })
+        },
+      }).catch(() => null)
+      if (result?.url) {
+        if (q != targetQuality) userApiLog('smartcache downgrade', { id: onlineInfo.id, from: targetQuality, to: q })
+        return result
+      }
+    }
+    return null
+  }
 
   const tryPrefetch = async(result: { url: string, cacheKey: string } | null) => {
     if (!result?.url || token != runToken) return false
