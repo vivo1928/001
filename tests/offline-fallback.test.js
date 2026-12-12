@@ -23,6 +23,7 @@ const buildModule = () => loadModule('src/core/music/online.ts', {
   },
   '@/core/list': { updateListMusics: async() => {} },
   '@/store/setting/state': { setting: { 'player.playQuality': '320k' } },
+  '@/utils/userApiLog': { userApiLog: () => {} },
   '@/utils/message': {
     isOfflineError: (err) => {
       const msg = err instanceof Error ? err.message : String(err ?? '')
@@ -53,7 +54,8 @@ test('A1: 非离线中文错误（获取链接失败）在播放场景也走缓�
   global.i18n = { t: (k) => k }
   const mod = buildModule().getMusicUrl
   const result = await mod({ musicInfo, isRefresh: false, forPlayback: true })
-  assert.strictEqual(result.url, 'https://old.example/a.flac')
+  // 现在播放前就查磁盘：已缓存时用占位 URL 直接读盘，不再先联网用旧链接
+  assert.ok(result.url.includes('lx-cache-hit.invalid'))
   assert.strictEqual(result.cacheKey, 'lx:kg:flac:song1')
 })
 
@@ -145,14 +147,39 @@ test('B3: isRefresh 强制刷新不短路，已缓存也重新解析', async() =
   assert.strictEqual(result.url, 'https://new.example/refresh.mp3')
 })
 
-test('B4: 过期链接且目标音质已缓存时优先旧真实链接，占位 URL 不越位', async() => {
+
+test('C1: 目标音质未缓存但预取按其他音质落盘时，播放前直接命中该缓存（不联网）', async() => {
   stub.resolveImpl = () => { throw new Error('不应被调用') }
-  stub.meta = { url: 'https://old.example/expired.mp3', ts: 0, expired: true }
+  stub.isCachedImpl = async(key) => key == 'lx:kg:flac:song1'
+  // 目标音质 320k 有新鲜链接，但磁盘缓存是 320k 预取降级前的 flac
+  stub.meta = { url: 'https://fresh.example/f.mp3', ts: Date.now(), expired: false }
   stub.savedMetas = []
-  stub.isCachedImpl = async(key) => key == 'lx:kg:320k:song1'
   const mod = buildModule().getMusicUrl
   const result = await mod({ musicInfo, isRefresh: false, forPlayback: true })
-  assert.strictEqual(result.url, 'https://old.example/expired.mp3')
+  assert.ok(result.url.includes('lx-cache-hit.invalid'), `应使用占位 URL，实际: ${result.url}`)
+  assert.strictEqual(result.cacheKey, 'lx:kg:flac:song1')
+  stub.meta = { url: '', ts: 0, expired: true }
+})
+
+test('C2: 目标音质已缓存时优先占位 URL，不走网络也不使用新鲜链接', async() => {
+  stub.resolveImpl = () => { throw new Error('不应被调用') }
+  stub.isCachedImpl = async(key) => key == 'lx:kg:320k:song1'
+  stub.meta = { url: 'https://fresh.example/f.mp3', ts: Date.now(), expired: false }
+  stub.savedMetas = []
+  const mod = buildModule().getMusicUrl
+  const result = await mod({ musicInfo, isRefresh: false, forPlayback: true })
+  assert.ok(result.url.includes('lx-cache-hit.invalid'))
   assert.strictEqual(result.cacheKey, 'lx:kg:320k:song1')
   stub.meta = { url: '', ts: 0, expired: true }
+})
+
+test('C3: 预取场景（forPlayback=false）不做播放侧缓存短路', async() => {
+  stub.resolveImpl = async() => {
+    throw new Error('获取链接失败')
+  }
+  stub.isCachedImpl = async() => true
+  stub.meta = { url: '', ts: 0, expired: true }
+  stub.savedMetas = []
+  const mod = buildModule().getMusicUrl
+  await assert.rejects(() => mod({ musicInfo, isRefresh: false, forPlayback: false }), /获取链接失败/)
 })

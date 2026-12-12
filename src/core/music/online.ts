@@ -9,6 +9,7 @@ import {
 } from '@/utils/data'
 import { updateListMusics } from '@/core/list'
 import settingState from '@/store/setting/state'
+import { userApiLog } from '@/utils/userApiLog'
 import { isOfflineError } from '@/utils/message'
 import TrackPlayer from 'react-native-track-player'
 
@@ -135,6 +136,30 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
   const targetQuality = quality ?? getPlayQuality(settingState.setting['player.playQuality'], musicInfo)
   const cacheMeta = await getMusicUrlMeta(musicInfo, targetQuality)
   const cacheHitUrl = 'https://lx-cache-hit.invalid/' + encodeURIComponent(musicInfo.id)
+
+  // 播放场景先查磁盘（目标音质优先，其次任意已完整缓存的音质）：
+  // 智能预缓存可能按"实际能拿到的音质"落盘（例如目标 flac 竞速降级成 320k），
+  // 若只按目标音质 key 判断就会命中不了、重新联网；断网时表现为一直缓冲。
+  // 这里只要任一音质整首已缓存就直接用占位 URL + 对应 cacheKey 起播，不再请求音源。
+  if (forPlayback && !isRefresh) {
+    const targetKey = getPlayCacheKey(musicInfo, targetQuality)
+    if (await TrackPlayer.isCached(targetKey).catch(() => false)) {
+      userApiLog('cache hit', { id: musicInfo.id, quality: targetQuality, key: targetKey })
+      await applyAudioModeForQuality(targetQuality)
+      return { url: cacheHitUrl, cacheKey: targetKey }
+    }
+    // 先查这首歌实际声明/出现过的音质，再兜底查全部音质名；命中即停
+    const fallbackQualities = [...new Set([...Object.keys((musicInfo.meta?._qualitys ?? {}) as Record<string, unknown>), ...allQualityNames])]
+    for (const q of fallbackQualities) {
+      if (q == targetQuality) continue
+      const key = getPlayCacheKey(musicInfo, q)
+      if (await TrackPlayer.isCached(key).catch(() => false)) {
+        userApiLog('cache hit', { id: musicInfo.id, quality: q, key, fallback: true })
+        await applyAudioModeForQuality(q)
+        return { url: cacheHitUrl, cacheKey: key }
+      }
+    }
+  }
 
   // 新鲜链接直接命中（命中磁盘缓存，秒播省流量）
   if (cacheMeta.url && !cacheMeta.expired && !isRefresh) {
