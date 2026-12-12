@@ -7,7 +7,9 @@ import { useSettingValue } from '@/store/setting/hook'
 import { useI18n } from '@/lang'
 import { updateSetting } from '@/core/common'
 
-const MAX_SIZE = 1024 * 1024 * 1024
+// 输入单位是「十进制 MB」。原代码把上限写成 1024*1024*1024（本意应是 1GB 的字节数），
+// 但拿它和 MB 数值比较，等于约 1PB，实际上不设限。这里明确按 MB 设 1TB 上限。
+const MAX_SIZE_MB = 1024 * 1024
 export default memo(() => {
   const t = useI18n()
   const cacheSize = useSettingValue('player.cacheSize')
@@ -24,7 +26,7 @@ export default memo(() => {
   const setSize: InputItemProps['onChanged'] = (value, callback) => {
     let size: number | string = parseInt(value)
     if (Number.isNaN(size) || size < 0) size = ''
-    else if (size > MAX_SIZE) size = MAX_SIZE
+    else if (size > MAX_SIZE_MB) size = MAX_SIZE_MB
     size = size.toString()
     callback(size)
     if (cacheSize == size) return
