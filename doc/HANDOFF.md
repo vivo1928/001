@@ -14,7 +14,13 @@
 - **versionName 必须与上游最新版本一致**（当前上游 1.9.4），本地修复**只递增 versionCode** 和构建号；上游发 1.9.x 时 versionName 才跟着改
 - 构建号在 tag / 文件名里：`v1.9.4-<run_number>`；安装器显示同名版本不代表没换包，验收看构建号/行为/日志
 
-## 最新装机：673（v1.9.4，2026-12-12 18:34）
+## 最新装机：674（v1.9.4，2026-12-12 18:47）
+- 包：`/sdcard/Download/DSH-Go/lxmusic-674.apk`（24,132,565 B，tag `v1.9.4-674`，versionCode 86）
+- 修复两个崩溃：① RLV 空数据（y of undefined）② `useRecycler` 早于 `rowList` 定义（Babel const→var 后读到 undefined.length，673 引入的回归）
+- 另给 recyclerlistview 打 4 处防御补丁（CI 日志已确认 patch OK），第 5 处 getOffsetForIndex 的幂等标记已修正，下次构建生效
+- 平板用安装包：`/sdcard/音乐下载/LXMusic-1.9.4-674.apk`；音源 `雨欣-4.1.2.js`
+
+## 上一版：673（v1.9.4，2026-12-12 18:34，含 length 崩溃回归，勿用）
 - 包：`/sdcard/Download/DSH-Go/lxmusic-673.apk`（24,132,529 B，tag `v1.9.4-673`，versionCode 85）
 - 修复：读屏列表崩溃（recyclerlistview 4.2.3 空数据 issue #640）——空列表不挂 RLV、非空仍用 RLV（性能不降）
 - 平板用安装包已放 `/sdcard/音乐下载/LXMusic-1.9.4-673.apk`，音源 `/sdcard/音乐下载/雨欣-4.1.2.js`

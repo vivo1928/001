@@ -584,7 +584,7 @@ const rootPath = path.join(__dirname, './')
   await applyNamedPatch(path.join(rlvRN, 'core/layoutmanager/LayoutManager.js'), 'recyclerlistview getOffsetForIndex guard',
     '    WrapGridLayoutManager.prototype.getOffsetForIndex = function (index) {\n        if (this._layouts.length > index) {\n            return { x: this._layouts[index].x, y: this._layouts[index].y };',
     '    WrapGridLayoutManager.prototype.getOffsetForIndex = function (index) {\n        if (this._layouts.length > index) {\n            var layout = this._layouts[index];\n            if (!layout) return { x: 0, y: 0 };\n            return { x: layout.x, y: layout.y };',
-    'var layout = this._layouts[index];')
+    'if (!layout) return { x: 0, y: 0 };')
 
   console.log('\nDependencies patch finished.\n')
 })()
