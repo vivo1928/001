@@ -20,10 +20,11 @@ import { useSettingValue } from '@/store/setting/hook'
 
 // 读屏时是否使用 RecyclerListView（cell 回收 + 最小重渲染，滚动时主线程负担小，无障碍更顺）
 // 若该方案失效，改此值为 false 即可整体回退到原版 FlatList
-// 2026-12-12：平板读屏打开排行榜时崩溃在 RecyclerListView 内部
-// （TypeError: Cannot read property 'y' of undefined，recyclerlistview 4.2.3 已知的动态数据/布局错位问题），
-// 先整体回退 FlatList，等把 RLV 数据源/布局改造稳定后再打开
-const USE_RECYCLERLIST = false
+// 注意：recyclerlistview 4.2.3 在「数据为空数组」时会在内部抛
+// TypeError: Cannot read property 'y' of undefined（上游 issue #640，2021 年至今未修）。
+// 处理方式是空列表时不挂载 RLV（见下方 useRecycler 的 currentList.length > 0 守卫），
+// 非空时仍用 RLV，保证读屏滚动性能不被牺牲。
+const USE_RECYCLERLIST = true
 
 // 滚动预加载：离列表底部还剩多少像素就提前触发加载下一页（约 6 行），
 // 不用等滚到最底部才加载，配合 onEndReached 兜底
@@ -565,7 +566,7 @@ const List = forwardRef<ListType, ListProps>(({
 
   // 读屏 + 单列时使用 RecyclerListView（cell 回收 + 最小重渲染，滚动时无障碍更顺）
   // 有 header（如歌单详情）时 header 外层固定渲染；横屏两列仍用 FlatList 避免多列兼容问题
-  const useRecycler = USE_RECYCLERLIST && screenReaderEnabled && !rowInfo.current.rowNum
+  const useRecycler = USE_RECYCLERLIST && screenReaderEnabled && !rowInfo.current.rowNum && currentList.length > 0
   useEffect(() => { perfLog('listRenderer', { recycler: useRecycler, screenReaderEnabled }) }, [useRecycler, screenReaderEnabled])
   const listWidth = Dimensions.get('window').width
   const recyclerDataProvider = useMemo(

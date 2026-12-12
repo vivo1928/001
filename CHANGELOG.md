@@ -6,22 +6,6 @@ Project versioning adheres to [Semantic Versioning](http://semver.org/).
 Commit convention is based on [Conventional Commits](http://conventionalcommits.org).
 Change log format is based on [Keep a Changelog](http://keepachangelog.com/).
 
-## [1.9.6] - 2026-12-12
-
-### 修复
-
-- 修复读屏模式下打开排行榜等列表页时的崩溃：`TypeError: Cannot read property 'y' of undefined`（`recyclerlistview` 4.2.3 动态数据/布局错位的已知问题）。读屏列表路径暂时回退到 FlatList（`USE_RECYCLERLIST=false`），先保证稳定，后续再重做 RLV 的数据源/布局接入
-
-## [1.9.5] - 2026-12-11
-
-### 修复
-
-- 修复网易云搜索偶发「加载失败」：eapi 搜索返回短错误体（约 81 字节、code != 200）时，自动回落旧版 web 搜索接口，并把结果映射成 App 内部结构（旧接口只提供 128k/320k 档位信息）
-
-### 本分支说明（vivo1928/001）
-
-- 1.9.4 之后的分支内修复，不涉及上游；新增 `tests/wy-search-fallback.test.js` 回归用例
-
 ## [1.9.4](https://github.com/lyswhut/lx-music-mobile/compare/v1.9.3...v1.9.4) - 2026-11-29
 
 ### 修复

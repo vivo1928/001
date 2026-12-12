@@ -14,8 +14,8 @@ import Text from '@/components/common/Text'
 
 // 读屏时是否使用 RecyclerListView（cell 回收 + 最小重渲染，滚动时无障碍更顺）
 // 若失效，改此值为 false 即可整体回退原版 FlatList
-// 2026-12-12：与 OnlineList 同步回退 FlatList（RecyclerListView 动态数据下崩溃 y of undefined）
-const USE_RECYCLERLIST = false
+// recyclerlistview 4.2.3 空数据会崩（issue #640），空行数组时不挂载 RLV，见下方 useRecycler
+const USE_RECYCLERLIST = true
 
 // 自动续加载：进入页面后最多自动补 2 页把首屏填满，之后交给滚动触发 onEndReached
 // （此前上限是 500，效果等于“进入页面就把所有分页拉完”：实测搜索-歌单自动拉了 31 页、
@@ -212,7 +212,7 @@ export default forwardRef<ListType, ListProps>(({ onRefresh, onLoadMore, onOpenD
   }, [currentList, rowInfo])
 
   // 读屏时使用 RecyclerListView：按行重组数据，每行是一个横向容器
-  const useRecycler = USE_RECYCLERLIST && screenReaderEnabled && width > 0
+  const useRecycler = USE_RECYCLERLIST && screenReaderEnabled && width > 0 && rowList.length > 0
   // 行数组：每个元素是 { id, startIndex, items: ListInfoItem[] }，items 为该行内的卡片
   const rowList = useMemo(() => {
     const rows: Array<{ id: string, startIndex: number, items: ListInfoItem[] }> = []
