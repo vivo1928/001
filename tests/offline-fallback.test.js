@@ -5,6 +5,7 @@ const { loadModule } = require('./helpers/loadModule')
 // 可控桩：模拟解析失败/成功
 const stub = {
   resolveImpl: null, // () => Promise<{url, quality}> 或抛错
+  tempQualities: [],
   isCachedImpl: async() => false,
   savedUrls: [],
   savedMetas: [], // getMusicUrlMetas 返回
@@ -34,8 +35,12 @@ const buildModule = () => loadModule('src/core/music/online.ts', {
   './utils': {
     buildLyricInfo: () => ({}),
     getPlayQuality: () => '320k',
+    setTempPlayQuality: (q, id) => { stub.tempQualities.push({ q, id }) },
     handleGetOnlineLyricInfo: async() => ({}),
-    handleGetOnlineMusicUrl: async() => stub.resolveImpl(),
+    handleGetOnlineMusicUrl: async() => {
+      const r = await stub.resolveImpl()
+      return { musicInfo, isFromCache: false, ...r }
+    },
     handleGetOnlinePicUrl: async() => ({ url: '', musicInfo: {}, isFromCache: false }),
     getCachedLyricInfo: () => null,
   },
@@ -201,4 +206,16 @@ test('D1: 降级顺序按固定档位表，不依赖自定义源声明数组的�
     ['320k', '128k'],
   )
   global.lx = { qualityList: { kg: ['128k', '320k', 'flac'] } }
+})
+
+test('E1: 播放自动降级时把实际档位写入本曲临时音质（界面显示真实档位）', async() => {
+  stub.tempQualities = []
+  stub.resolveImpl = async() => ({ url: 'https://cdn.example/a.mp3', quality: '128k' })
+  stub.isCachedImpl = async() => false
+  stub.savedMetas = []
+  stub.meta = { url: '', ts: 0, expired: true }
+  const mod = buildModule().getMusicUrl
+  const result = await mod({ musicInfo, isRefresh: false, forPlayback: true })
+  assert.strictEqual(result.cacheKey, 'lx:kg:128k:song1')
+  assert.deepStrictEqual(stub.tempQualities, [{ q: '128k', id: 'song1' }])
 })

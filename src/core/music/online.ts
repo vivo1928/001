@@ -16,6 +16,7 @@ import TrackPlayer from 'react-native-track-player'
 import {
   buildLyricInfo,
   getPlayQuality,
+  setTempPlayQuality,
   handleGetOnlineLyricInfo,
   handleGetOnlineMusicUrl,
   handleGetOnlinePicUrl,
@@ -147,6 +148,14 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
   const cacheMeta = await getMusicUrlMeta(musicInfo, targetQuality)
   const cacheHitUrl = 'https://lx-cache-hit.invalid/' + encodeURIComponent(musicInfo.id)
 
+  // 自动降级/命中低档缓存时，把实际档位写进"本曲临时音质"：
+  // 播放详情里的音质弹窗显示的就是它，这样界面能看到真实档位（如选母带实际 FLAC）。
+  const markActualQuality = (actual: LX.Quality) => {
+    if (!forPlayback || actual == targetQuality) return
+    setTempPlayQuality(actual, musicInfo.id)
+    userApiLog('quality auto-degraded', { id: musicInfo.id, from: targetQuality, to: actual })
+  }
+
   // 播放场景先查磁盘（目标音质优先，其次任意已完整缓存的音质）：
   // 智能预缓存可能按"实际能拿到的音质"落盘（例如目标 flac 竞速降级成 320k），
   // 若只按目标音质 key 判断就会命中不了、重新联网；断网时表现为一直缓冲。
@@ -165,6 +174,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
       const key = getPlayCacheKey(musicInfo, q)
       if (await TrackPlayer.isCached(key).catch(() => false)) {
         userApiLog('cache hit', { id: musicInfo.id, quality: q, key, fallback: true })
+        markActualQuality(q as LX.Quality)
         await applyAudioModeForQuality(q)
         return { url: cacheHitUrl, cacheKey: key }
       }
@@ -236,6 +246,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
             // 用实际解析成功的音质判定模式（并发降级时返回的可能是降级音质，如 flac 代替 atmos），
             // 并返回它对应的稳定 cacheKey，保证播放 track 命中同一块磁盘缓存
             if (forPlayback) await applyAudioModeForQuality(result.quality)
+            markActualQuality(result.quality)
             return { url: result.url, cacheKey: getPlayCacheKey(musicInfo, result.quality) }
           }
         } catch {
@@ -248,6 +259,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
       if (targetMusicInfo.id != musicInfo.id && !isFromCache) void saveMusicUrl(targetMusicInfo, resultQuality, url)
       void saveMusicUrl(musicInfo, resultQuality, url)
       if (forPlayback) await applyAudioModeForQuality(resultQuality)
+      markActualQuality(resultQuality)
       return { url, cacheKey: getPlayCacheKey(musicInfo, resultQuality) }
     })
   } catch (err) {
@@ -260,6 +272,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
       if (stale?.url) {
         console.log('[getMusicUrl] fallback to stale url:', musicInfo.name)
         if (forPlayback) await applyAudioModeForQuality(stale.quality)
+        markActualQuality(stale.quality)
         return { url: stale.url, cacheKey: getPlayCacheKey(musicInfo, stale.quality) }
       }
     }
