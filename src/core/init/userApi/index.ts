@@ -116,7 +116,8 @@ export default async(setting: LX.AppSetting) => {
                       // console.log(res)
                       // 插件可能实际降级（如请求无损只拿到 320k），必须尊重其返回的真实音质，
                       // 否则下载层会把低品质内容按请求音质命名
-                      return { type: (res.data.type || type) as LX.Quality, url: res.data.url }
+                      // 新协议脚本会上报实际音质（quality），优先用它；旧脚本没有该字段时退回请求音质
+                      return { type: (res.data.quality || res.data.type || type) as LX.Quality, url: res.data.url }
                     }).catch(err => {
                       console.log(err.message)
                       throw err

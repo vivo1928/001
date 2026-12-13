@@ -24,6 +24,10 @@ const WINDOW_DEBOUNCE = 3 * 1000
 // 当前曲整首补全：播放稳定一段时间后再补，避免用户马上跳走时白下后半首。
 const STABLE_MILLIS = 15 * 1000
 
+// 记录每首歌实际落盘的音质：预取时脚本可能降级（请求母带、实际 320k），
+// 下次窗口维护可先用这个音质做缓存判断，避免反复解析同一首
+const KNOWN_CACHE_QUALITY = new Map<string, LX.Quality>()
+
 let windowTimer: number | null = null
 let stableTimer: number | null = null
 // 每次作废/重建任务都递增；进行中的流水线发现 token 变化即停止
@@ -102,11 +106,18 @@ const prefetchOne = async(musicInfo: LX.Player.PlayMusicInfo['musicInfo'], token
   const onlineInfo = musicInfo as LX.Music.MusicInfoOnline
   if (onlineInfo.source == 'local') return
 
-  // 已完整缓存则跳过，避免为缓存内的歌做无谓的链接解析
   const targetQuality = getPlayQuality(settingState.setting['player.playQuality'], onlineInfo)
-  const cached = await isCached(getPlayCacheKey(onlineInfo, targetQuality)).catch(() => false)
-  userApiLog('smartcache check', { id: onlineInfo.id, source: onlineInfo.source, quality: targetQuality, cached })
-  if (cached || token != runToken) return
+  // 已完整缓存则跳过，避免为缓存内的歌做无谓的链接解析
+  const targetKey = getPlayCacheKey(onlineInfo, targetQuality)
+  let cachedQuality = await isCached(targetKey).catch(() => false) ? targetQuality : null
+  if (!cachedQuality) {
+    // 之前预取可能已按实际（降级后的）音质落盘，用记录的音质再判一次
+    const known = KNOWN_CACHE_QUALITY.get(onlineInfo.id)
+    if (known && await isCached(getPlayCacheKey(onlineInfo, known)).catch(() => false)) cachedQuality = known
+    else if (known) KNOWN_CACHE_QUALITY.delete(onlineInfo.id)
+  }
+  userApiLog('smartcache check', { id: onlineInfo.id, source: onlineInfo.source, quality: targetQuality, cached: !!cachedQuality, cachedQuality: cachedQuality || undefined })
+  if (cachedQuality || token != runToken) return
 
   // 按设置的目标音质优先缓存：只有目标档拿不到时才逐级降级（无损→320k→128k），
   // 不能用播放侧"候选音质竞速"（谁先返回用谁），否则 flac 可用时也可能先缓存 320k，
@@ -145,7 +156,9 @@ const prefetchOne = async(musicInfo: LX.Player.PlayMusicInfo['musicInfo'], token
     try {
       // 复用解析该链接时同域名的请求头（UA/Referer/X-Token 等），避免 CDN 拒绝
       const ok = await prefetchModule?.prefetchToCache(result.url, result.cacheKey, getRecordedHeaders(result.url)) ?? false
-      userApiLog('smartcache prefetch', { id: onlineInfo.id, ok, key: result.cacheKey })
+      const parts = result.cacheKey.split(':')
+      if (ok && parts.length > 2) KNOWN_CACHE_QUALITY.set(onlineInfo.id, parts[2] as LX.Quality)
+      userApiLog('smartcache prefetch', { id: onlineInfo.id, ok, key: result.cacheKey, quality: parts[2] })
       return ok
     } catch (e: any) {
       userApiLog('smartcache prefetch fail', { id: onlineInfo.id, message: e?.message ?? String(e) })

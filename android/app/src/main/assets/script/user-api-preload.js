@@ -1,5 +1,22 @@
 'use strict'
 
+const MUSIC_QUALITY_SET = ['64k', '128k', '192k', '320k', 'flac', 'flac24bit', 'hires', 'atmos', 'atmos_plus', 'master', 'ape', 'wav']
+
+// 兼容两种 musicUrl 返回：URL 字符串（旧）或 { url, quality }（新，脚本上报实际音质）
+const normalizeMusicUrlResponse = (response) => {
+  let url = response
+  let quality
+  if (response && typeof response == 'object') {
+    url = response.url
+    quality = response.quality
+  }
+  if (typeof url != 'string' || url.length > 2048 || !/^https?:/.test(url)) throw new Error('failed')
+  return {
+    url,
+    quality: (typeof quality == 'string' && MUSIC_QUALITY_SET.includes(quality)) ? quality : undefined,
+  }
+}
+
 globalThis.lx_setup = (key, id, name, description, version, author, homepage, rawScript) => {
   delete globalThis.lx_setup
   const _nativeCall = globalThis.__lx_native_call__
@@ -223,17 +240,22 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
       events.request.call(globalThis.lx, { source: data.source, action: data.action, info: data.info }).then(response => {
         let result
         switch (data.action) {
-          case 'musicUrl':
-            if (typeof response != 'string' || response.length > 2048 || !/^https?:/.test(response)) throw new Error('failed')
+          case 'musicUrl': {
+            // 兼容两种返回：URL 字符串（旧协议），或 { url, quality }（新协议，允许脚本上报实际音质）。
+            // App 侧 preload 通过 lx.capabilities.musicUrlMeta 告知脚本可以用新返回格式，旧 App 不受影响。
+            const normalized = normalizeMusicUrlResponse(response)
+            const resultData = {
+              type: data.info.type,
+              url: normalized.url,
+            }
+            if (normalized.quality) resultData.quality = normalized.quality
             result = {
               source: data.source,
               action: data.action,
-              data: {
-                type: data.info.type,
-                url: response,
-              },
+              data: resultData,
             }
             break
+          }
           case 'lyric':
             result = {
               source: data.source,
@@ -447,6 +469,10 @@ globalThis.lx_setup = (key, id, name, description, version, author, homepage, ra
 
   globalThis.lx = {
     EVENT_NAMES,
+    // 能力声明：脚本可据此选择返回格式（旧 App 没有该字段，脚本自动退回字符串）
+    capabilities: {
+      musicUrlMeta: true,
+    },
     request(url, { method = 'get', timeout, headers, body, form, formData, binary }, callback) {
       let options = { headers, binary: binary === true }
       // let data
