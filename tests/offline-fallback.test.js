@@ -37,8 +37,8 @@ const buildModule = () => loadModule('src/core/music/online.ts', {
     getPlayQuality: () => '320k',
     setTempPlayQuality: (q, id) => { stub.tempQualities.push({ q, id }) },
     handleGetOnlineLyricInfo: async() => ({}),
-    handleGetOnlineMusicUrl: async() => {
-      const r = await stub.resolveImpl()
+    handleGetOnlineMusicUrl: async(args) => {
+      const r = await stub.resolveImpl(args.musicInfo, args.quality)
       return { musicInfo, isFromCache: false, ...r }
     },
     handleGetOnlinePicUrl: async() => ({ url: '', musicInfo: {}, isFromCache: false }),
@@ -216,6 +216,36 @@ test('E1: 播放自动降级时把实际档位写入本曲临时音质（界面�
   stub.meta = { url: '', ts: 0, expired: true }
   const mod = buildModule().getMusicUrl
   const result = await mod({ musicInfo, isRefresh: false, forPlayback: true })
+  assert.strictEqual(result.cacheKey, 'lx:kg:128k:song1')
+  assert.deepStrictEqual(stub.tempQualities, [{ q: '128k', id: 'song1' }])
+})
+
+test('F1: 并发取链优先目标档位，不让更快的 128k 抢先', async() => {
+  const mi = { ...musicInfo, meta: { _qualitys: { '320k': { size: 1 }, '128k': { size: 1 } } } }
+  stub.isCachedImpl = async() => false
+  stub.savedMetas = []
+  stub.meta = { url: '', ts: 0, expired: true }
+  stub.tempQualities = []
+  stub.resolveImpl = (m, q) => new Promise((resolve) => {
+    setTimeout(() => resolve({ url: 'https://cdn.example/' + q, quality: q }), q == '128k' ? 10 : 80)
+  })
+  const mod = buildModule().getMusicUrl
+  const result = await mod({ musicInfo: mi, isRefresh: false, forPlayback: true })
+  assert.strictEqual(result.cacheKey, 'lx:kg:320k:song1', '应等到 320k 而不是用更快的 128k')
+})
+
+test('F2: 目标档位失败时低档位兜底，并记录实际档位', async() => {
+  const mi = { ...musicInfo, meta: { _qualitys: { '320k': { size: 1 }, '128k': { size: 1 } } } }
+  stub.isCachedImpl = async() => false
+  stub.savedMetas = []
+  stub.meta = { url: '', ts: 0, expired: true }
+  stub.tempQualities = []
+  stub.resolveImpl = (m, q) => {
+    if (q == '320k') return Promise.reject(new Error('320k unavailable'))
+    return new Promise((resolve) => setTimeout(() => resolve({ url: 'https://cdn.example/128k.mp3', quality: '128k' }), 10))
+  }
+  const mod = buildModule().getMusicUrl
+  const result = await mod({ musicInfo: mi, isRefresh: false, forPlayback: true })
   assert.strictEqual(result.cacheKey, 'lx:kg:128k:song1')
   assert.deepStrictEqual(stub.tempQualities, [{ q: '128k', id: 'song1' }])
 })

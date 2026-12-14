@@ -89,8 +89,14 @@ const buildCandidateQualities = (targetQuality: LX.Quality, musicInfo: LX.Music.
   return result
 }
 
+// 并发请求多个候选音质时，低档位只作为兜底：
+// - 目标（或更高）音质一成功就立刻采用；
+// - 低档位先返回时先压住，等高档位候选落定或宽限期到再兜底，
+//   避免「设置 320k 却因为 128k 响应更快而播 128k」，手动切档反而能拿到 320k。
+const CANDIDATE_DEGRADE_GRACE_MS = 2500
+
 /**
- * 并发请求多个候选音质，取最先成功者（每个候选对应自己的音质，返回即用该音质）
+ * 并发请求多个候选音质，优先高档位；低档位仅在目标档失败/超时后兜底
  */
 const getMusicUrlConcurrent = async({ musicInfo, candidates, isRefresh, allowToggleSource, onToggleSource }: {
   musicInfo: LX.Music.MusicInfoOnline
@@ -99,38 +105,78 @@ const getMusicUrlConcurrent = async({ musicInfo, candidates, isRefresh, allowTog
   allowToggleSource: boolean
   onToggleSource: (musicInfo?: LX.Music.MusicInfoOnline) => void
 }): Promise<{ url: string, quality: LX.Quality }> => {
-  // 缓存预检：有缓存直接命中（最快），无需等待网络请求
+  // 缓存预检：有缓存直接命中（最快），无需等待网络请求；候选按档位从高到低，取最高命中
   const cacheHit = await Promise.all(candidates.map(async(q) => {
     const url = await getStoreMusicUrl(musicInfo, q)
     return { q, url }
   })).then(list => list.find(item => item.url))
   if (cacheHit?.url) return { url: cacheHit.url, quality: cacheHit.q }
 
-  const requests = candidates.map(async(quality) => {
-    const { url, quality: resultQuality, musicInfo: targetMusicInfo, isFromCache } = await handleGetOnlineMusicUrl({ musicInfo, quality, onToggleSource, isRefresh, allowToggleSource })
-    return {
-      url,
-      quality: resultQuality,
-      musicInfo: targetMusicInfo,
-      isFromCache,
-    }
-  })
-
+  const targetRank = qualityRank(candidates[0])
   return new Promise<{ url: string, quality: LX.Quality }>((resolve, reject) => {
-    let fulfilled = false
-    let remaining = requests.length
-    for (const p of requests) {
-      p.then((result) => {
-        if (fulfilled) return
-        fulfilled = true
-        if (result.musicInfo.id != musicInfo.id && !result.isFromCache) void saveMusicUrl(result.musicInfo, result.quality, result.url)
-        void saveMusicUrl(musicInfo, result.quality, result.url)
-        resolve({ url: result.url, quality: result.quality })
-      }).catch(() => {
-        remaining--
-        if (!fulfilled && remaining == 0) reject(new Error('all candidates failed'))
-      })
+    let settled = false
+    let remaining = candidates.length
+    let bestFallback: { rank: number, result: { url: string, quality: LX.Quality, musicInfo: LX.Music.MusicInfoOnline, isFromCache: boolean } } | null = null
+    let graceTimer: ReturnType<typeof setTimeout> | null = null
+    let lastError: any = null
+
+    const clearGrace = () => {
+      if (graceTimer) {
+        clearTimeout(graceTimer)
+        graceTimer = null
+      }
     }
+    const finish = (result: { url: string, quality: LX.Quality, musicInfo: LX.Music.MusicInfoOnline, isFromCache: boolean }) => {
+      if (settled) return
+      settled = true
+      clearGrace()
+      if (result.musicInfo.id != musicInfo.id && !result.isFromCache) void saveMusicUrl(result.musicInfo, result.quality, result.url)
+      void saveMusicUrl(musicInfo, result.quality, result.url)
+      resolve({ url: result.url, quality: result.quality })
+    }
+    const acceptFallback = () => {
+      if (settled || !bestFallback) return
+      finish(bestFallback.result)
+    }
+    const onFail = (err: any) => {
+      lastError = err
+      if (settled) return
+      if (remaining === 0) {
+        if (bestFallback) acceptFallback()
+        else reject(lastError ? lastError : new Error('all candidates failed'))
+      }
+    }
+    const onResult = (result: { url: string, quality: LX.Quality, musicInfo: LX.Music.MusicInfoOnline, isFromCache: boolean }) => {
+      if (settled) return
+      const rank = qualityRank(result.quality)
+      // 达到或超过目标档位：立刻采用
+      if (rank <= targetRank) {
+        finish(result)
+        return
+      }
+      // 降级结果：先压住，等目标档位候选落定；宽限期到或所有候选都失败才用
+      if (!bestFallback || rank < bestFallback.rank) bestFallback = { rank, result }
+      if (remaining === 0) {
+        acceptFallback()
+        return
+      }
+      if (!graceTimer) {
+        graceTimer = setTimeout(() => {
+          graceTimer = null
+          acceptFallback()
+        }, CANDIDATE_DEGRADE_GRACE_MS)
+      }
+    }
+
+    candidates.forEach((quality) => {
+      handleGetOnlineMusicUrl({ musicInfo, quality, onToggleSource, isRefresh, allowToggleSource }).then((result) => {
+        remaining--
+        onResult(result)
+      }).catch((err) => {
+        remaining--
+        onFail(err)
+      })
+    })
   })
 }
 
