@@ -30,3 +30,11 @@ test('recyclerlistview 防御补丁在 dependencies-patch.js 中注册', () => {
   assert.match(src, /recyclerlistview _setRelevantBounds guard/)
   assert.match(src, /recyclerlistview renderRow layout guard/)
 })
+
+test('我的收藏列表：读屏时关闭 maintainVisibleContentPosition 并加大窗口（防焦点粘连）', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/screens/Home/Views/Mylist/MusicList/List.tsx'), 'utf8')
+  assert.match(src, /windowSize=\{screenReaderEnabled \? 12 : 5\}/, '读屏时窗口应加大')
+  assert.match(src, /maintainVisibleContentPosition=\{screenReaderEnabled \? undefined : \{ minIndexForVisible: 0, autoscrollToTopThreshold: 10 \}\}/, '读屏时不应启用位置修正')
+})

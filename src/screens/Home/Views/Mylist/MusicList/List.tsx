@@ -1,6 +1,6 @@
 import { playList } from '@/core/player/player'
 import { useMemo, useRef, useState, useEffect, forwardRef, useImperativeHandle } from 'react'
-import { FlatList, type NativeScrollEvent, type NativeSyntheticEvent, type FlatListProps } from 'react-native'
+import { FlatList, type NativeScrollEvent, type NativeSyntheticEvent, type FlatListProps, AccessibilityInfo } from 'react-native'
 
 import listState from '@/store/list/state'
 import playerState from '@/store/player/state'
@@ -57,6 +57,15 @@ const List = forwardRef<ListType, ListProps>(({ onShowMenu, onMuiltSelectMode, o
   const currentListIdRef = useRef('')
   const waitJumpListPositionRef = useRef(false)
   const rowInfo = useRef(getRowInfo())
+  // 读屏开启时：不做 maintainVisibleContentPosition 的自动偏移修正，并加大渲染窗口，
+  // 避免无障碍焦点自动滚动被位置修正打断后，读屏把整列当做一个容器朗读（偶发焦点粘连）
+  const [screenReaderEnabled, setScreenReaderEnabled] = useState(false)
+  useEffect(() => {
+    let mounted = true
+    void AccessibilityInfo.isScreenReaderEnabled().then((enabled) => { if (mounted) setScreenReaderEnabled(enabled) })
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', (enabled) => { setScreenReaderEnabled(enabled) })
+    return () => { mounted = false; sub?.remove() }
+  }, [])
   const isShowAlbumName = useSettingValue('list.isShowAlbumName')
   const isShowInterval = useSettingValue('list.isShowInterval')
   // console.log('render music list')
@@ -278,14 +287,14 @@ const List = forwardRef<ListType, ListProps>(({ onShowMenu, onMuiltSelectMode, o
       numColumns={rowInfo.current.rowNum}
       horizontal={false}
       // updateCellsBatchingPeriod={80}
-      windowSize={5}
+      windowSize={screenReaderEnabled ? 12 : 5}
       removeClippedSubviews={false}
       initialNumToRender={12}
       renderItem={renderItem}
       keyExtractor={getkey}
       extraData={activeIndex}
       getItemLayout={getItemLayout}
-      maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 10 }}
+      maintainVisibleContentPosition={screenReaderEnabled ? undefined : { minIndexForVisible: 0, autoscrollToTopThreshold: 10 }}
     />
   )
 })
