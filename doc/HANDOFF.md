@@ -14,7 +14,13 @@
 - **versionName 必须与上游最新版本一致**（当前上游 1.9.4），本地修复**只递增 versionCode** 和构建号；上游发 1.9.x 时 versionName 才跟着改
 - 构建号在 tag / 文件名里：`v1.9.4-<run_number>`；安装器显示同名版本不代表没换包，验收看构建号/行为/日志
 
-## 最新装机：677（v1.9.4，2026-12-12 20:16）
+## 最新装机：681（v1.9.4，2026-12-14 19:06）
+- 包：`/sdcard/Download/DSH-Go/lxmusic-681.apk`（24,136,781 B，tag `v1.9.4-681`，versionCode 93）
+- 内容：680 的实际音质显示 + 681 的读屏焦点防线（我的收藏 FlatList 读屏时关闭 maintainVisibleContentPosition、windowSize 12）
+- 现象：读屏偶发把「我的收藏」整列读成一个焦点，自动恢复；未能稳定复现，按 MVCP 与无障碍自动滚动冲突做防御
+- 手机脚本：雨欣 v4.2.1（已导入）；平板：`/sdcard/音乐下载/LXMusic-1.9.4-681.apk` + `雨欣-4.2.1.js`
+
+## 较早：677（v1.9.4，2026-12-12 20:16）
 - 包：`/sdcard/Download/DSH-Go/lxmusic-677.apk`（24,134,501 B，tag `v1.9.4-677`，versionCode 89）
 - 预取音质语义修正：严格按设置音质优先缓存，目标档解析失败才逐级降级；日志新增 `smartcache downgrade`
 - 配合 675 的播放前磁盘命中：目标音质有缓存 → 占位 URL 直接读盘；无则用已缓存的其他音质
