@@ -189,7 +189,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
   onToggleSource?: (musicInfo?: LX.Music.MusicInfoOnline) => void
   /** 是否用于真正播放（决定是否按音质切换 EQ/offload 输出模式）；预取/下载传 false */
   forPlayback?: boolean
-}): Promise<{ url: string, cacheKey: string }> => {
+}): Promise<{ url: string, cacheKey: string, quality: LX.Quality }> => {
   const targetQuality = quality ?? getPlayQuality(settingState.setting['player.playQuality'], musicInfo)
   const cacheMeta = await getMusicUrlMeta(musicInfo, targetQuality)
   const cacheHitUrl = 'https://lx-cache-hit.invalid/' + encodeURIComponent(musicInfo.id)
@@ -211,7 +211,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
     if (await TrackPlayer.isCached(targetKey).catch(() => false)) {
       userApiLog('cache hit', { id: musicInfo.id, quality: targetQuality, key: targetKey })
       await applyAudioModeForQuality(targetQuality)
-      return { url: cacheHitUrl, cacheKey: targetKey }
+      return { url: cacheHitUrl, cacheKey: targetKey, quality: targetQuality }
     }
     // 先查这首歌实际声明/出现过的音质，再兜底查全部音质名；命中即停
     const fallbackQualities = [...new Set([...Object.keys((musicInfo.meta?._qualitys ?? {}) as Record<string, unknown>), ...allQualityNames])]
@@ -222,7 +222,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
         userApiLog('cache hit', { id: musicInfo.id, quality: q, key, fallback: true })
         markActualQuality(q as LX.Quality)
         await applyAudioModeForQuality(q)
-        return { url: cacheHitUrl, cacheKey: key }
+        return { url: cacheHitUrl, cacheKey: key, quality: q as LX.Quality }
       }
     }
   }
@@ -230,7 +230,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
   // 新鲜链接直接命中（命中磁盘缓存，秒播省流量）
   if (cacheMeta.url && !cacheMeta.expired && !isRefresh) {
     if (forPlayback) await applyAudioModeForQuality(targetQuality)
-    return { url: cacheMeta.url, cacheKey: getPlayCacheKey(musicInfo, targetQuality) }
+    return { url: cacheMeta.url, cacheKey: getPlayCacheKey(musicInfo, targetQuality), quality: targetQuality }
   }
 
   // 过期链接但整段数据已落在磁盘缓存：直接用旧链接（key 一致命中缓存）。
@@ -241,7 +241,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
     const inCache = await TrackPlayer.isCached(getPlayCacheKey(musicInfo, targetQuality)).catch(() => false)
     if (inCache) {
       if (forPlayback) await applyAudioModeForQuality(targetQuality)
-      return { url: cacheMeta.url, cacheKey: getPlayCacheKey(musicInfo, targetQuality) }
+      return { url: cacheMeta.url, cacheKey: getPlayCacheKey(musicInfo, targetQuality), quality: targetQuality }
     }
   }
 
@@ -253,7 +253,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
     const inCache = await TrackPlayer.isCached(getPlayCacheKey(musicInfo, targetQuality)).catch(() => false)
     if (inCache) {
       await applyAudioModeForQuality(targetQuality)
-      return { url: cacheHitUrl, cacheKey: getPlayCacheKey(musicInfo, targetQuality) }
+      return { url: cacheHitUrl, cacheKey: getPlayCacheKey(musicInfo, targetQuality), quality: targetQuality }
     }
   }
 
@@ -293,7 +293,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
             // 并返回它对应的稳定 cacheKey，保证播放 track 命中同一块磁盘缓存
             if (forPlayback) await applyAudioModeForQuality(result.quality)
             markActualQuality(result.quality)
-            return { url: result.url, cacheKey: getPlayCacheKey(musicInfo, result.quality) }
+            return { url: result.url, cacheKey: getPlayCacheKey(musicInfo, result.quality), quality: result.quality }
           }
         } catch {
           // 并发全部失败，回退到单音质请求（保留切源逻辑）
@@ -306,7 +306,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
       void saveMusicUrl(musicInfo, resultQuality, url)
       if (forPlayback) await applyAudioModeForQuality(resultQuality)
       markActualQuality(resultQuality)
-      return { url, cacheKey: getPlayCacheKey(musicInfo, resultQuality) }
+      return { url, cacheKey: getPlayCacheKey(musicInfo, resultQuality), quality: resultQuality }
     })
   } catch (err) {
     // 解析失败一律先尝试磁盘缓存兜底：错误文案形状各异（自定义音源脚本返回的
@@ -319,7 +319,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
         console.log('[getMusicUrl] fallback to stale url:', musicInfo.name)
         if (forPlayback) await applyAudioModeForQuality(stale.quality)
         markActualQuality(stale.quality)
-        return { url: stale.url, cacheKey: getPlayCacheKey(musicInfo, stale.quality) }
+        return { url: stale.url, cacheKey: getPlayCacheKey(musicInfo, stale.quality), quality: stale.quality }
       }
     }
     if (forPlayback && isOfflineError(err)) throw new Error(global.i18n.t('player__offline_no_cache'))

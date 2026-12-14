@@ -217,6 +217,7 @@ test('E1: 播放自动降级时把实际档位写入本曲临时音质（界面�
   const mod = buildModule().getMusicUrl
   const result = await mod({ musicInfo, isRefresh: false, forPlayback: true })
   assert.strictEqual(result.cacheKey, 'lx:kg:128k:song1')
+  assert.strictEqual(result.quality, '128k')
   assert.deepStrictEqual(stub.tempQualities, [{ q: '128k', id: 'song1' }])
 })
 
@@ -247,5 +248,14 @@ test('F2: 目标档位失败时低档位兜底，并记录实际档位', async()
   const mod = buildModule().getMusicUrl
   const result = await mod({ musicInfo: mi, isRefresh: false, forPlayback: true })
   assert.strictEqual(result.cacheKey, 'lx:kg:128k:song1')
+  assert.strictEqual(result.quality, '128k')
   assert.deepStrictEqual(stub.tempQualities, [{ q: '128k', id: 'song1' }])
+})
+
+test('G1: 手动切换音质弹窗用真实结果档位，不把降级结果显示成目标档', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/screens/PlayDetail/components/SettingPopup/settings/QualitySelectPopup.tsx'), 'utf8')
+  assert.match(src, /actual = \(result as any\)\.quality \?\? target/, '必须用 getMusicUrl 返回的真实 quality')
+  assert.doesNotMatch(src, /if \(result\?\.url\) \{ actual = target; break \}/, '不能直接用 target 覆盖 actual')
 })

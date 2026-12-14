@@ -131,7 +131,12 @@ export default forwardRef<QualitySelectPopupType, { onCloseSettingPopup?: (callb
           result = await getMusicUrl({ musicInfo, quality: target, isRefresh: true, allowToggleSource: false, onToggleSource: () => {} })
         } catch {}
       }
-      if (result?.url) { actual = target; break }
+      if (result?.url) {
+        // 用真实结果档位：目标档拿不到时 getMusicUrl 会返回降级后的 quality/cacheKey，
+        // 手动切档也不能把 128k 的结果显示成 320k
+        actual = (result as any).quality ?? target
+        break
+      }
     }
     if (!result?.url) {
       appLog('quality:switch:fail', { to: q, ms: Date.now() - switchStart })
