@@ -38,3 +38,11 @@ test('我的收藏列表：读屏时关闭 maintainVisibleContentPosition 并加
   assert.match(src, /windowSize=\{screenReaderEnabled \? 12 : 5\}/, '读屏时窗口应加大')
   assert.match(src, /maintainVisibleContentPosition=\{screenReaderEnabled \? undefined : \{ minIndexForVisible: 0, autoscrollToTopThreshold: 10 \}\}/, '读屏时不应启用位置修正')
 })
+
+test('我的列表抽屉：从子页面返回后先重排再打开（防抽屉失效）', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/screens/Home/Views/Mylist/index.tsx'), 'utf8')
+  assert.match(src, /drawer\.current\?\.fixWidth\(\)[\s\S]*?drawer\.current\?\.openDrawer\(\)/, '打开抽屉前应先调用 fixWidth 重排')
+  assert.match(src, /registerComponentDidAppearListener/, '返回首页时应触发重排')
+})

@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react'
+import { Navigation } from 'react-native-navigation'
+import commonState from '@/store/common/state'
 import settingState from '@/store/setting/state'
 import MusicList from './MusicList'
 import MyList from './MyList'
@@ -22,7 +24,12 @@ export default () => {
     const changeVisible = (visible: boolean) => {
       if (visible) {
         requestAnimationFrame(() => {
-          drawer.current?.openDrawer()
+          // 先让原生抽屉重新布局一次再打开：从歌单/专辑等页面返回后，
+          // DrawerLayoutAndroid 偶发静默打不开（退出重进才恢复），重排后即可正常打开
+          drawer.current?.fixWidth()
+          requestAnimationFrame(() => {
+            drawer.current?.openDrawer()
+          })
         })
       } else {
         drawer.current?.closeDrawer()
@@ -33,6 +40,13 @@ export default () => {
 
     global.state_event.on('navActiveIdUpdated', handleFixDrawer)
     global.app_event.on('changeLoveListVisible', changeVisible)
+    // 从子页面返回首页时也重排一次，避免抽屉在返回后失效
+    const appearListener = Navigation.events().registerComponentDidAppearListener(({ componentId }) => {
+      if (componentId !== commonState.componentIds.home) return
+      requestAnimationFrame(() => {
+        drawer.current?.fixWidth()
+      })
+    })
 
     // 就放旋转屏幕后的宽度没有更新的问题
     // const changeEvent = onDimensionChange(({ window }) => {
@@ -45,6 +59,7 @@ export default () => {
     return () => {
       global.state_event.off('navActiveIdUpdated', handleFixDrawer)
       global.app_event.off('changeLoveListVisible', changeVisible)
+      appearListener.remove()
     // changeEvent.remove()
     }
   }, [])
