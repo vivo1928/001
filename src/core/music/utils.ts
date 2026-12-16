@@ -244,16 +244,19 @@ export const getPlayQuality = (highQuality: LX.Quality, musicInfo: LX.Music.Musi
 
   // 自定义源：脚本声明的音质就是它能取到的上限，直接信任声明列表，
   // 不再要求内置 _qualitys 里有该档（内置解析拿不到母带/全景声的元数据）
+  // 临时音质只对当时那首歌有效：自动降级写入 128k 后，若不加歌 id 判断，
+  // 预取/下一首歌也会被带成 128k（设置 320k 却缓存 128k）
+  const tempForThisSong = tempPlayQualityId != null && tempPlayQualityId === musicInfo.id ? getTempPlayQuality() : null
   const isUserApiSource = /^user_api/.test(String(settingState.setting['common.apiSource'] ?? ''))
   if (isUserApiSource) {
-    const overrideQuality = getTempPlayQuality()
+    const overrideQuality = tempForThisSong
     const want = overrideQuality && list.includes(overrideQuality) ? overrideQuality : highQuality
     if (list.includes(want)) return want
     return list[list.length - 1]
   }
 
-  // 单歌临时音质覆盖（播放详情页手动切换）
-  const override = getTempPlayQuality()
+  // 单歌临时音质覆盖（播放详情页手动切换 / 自动降级记录）
+  const override = tempForThisSong
   if (override) {
     // 覆盖音质可用即用：源音质列表命中，或歌曲声明支持的扩展音质
     if (list.includes(override) || musicInfo.meta._qualitys?.[override] != null) return override
