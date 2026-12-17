@@ -57,8 +57,8 @@ const List = forwardRef<ListType, ListProps>(({ onShowMenu, onMuiltSelectMode, o
   const currentListIdRef = useRef('')
   const waitJumpListPositionRef = useRef(false)
   const rowInfo = useRef(getRowInfo())
-  // 读屏开启时：不做 maintainVisibleContentPosition 的自动偏移修正，并加大渲染窗口，
-  // 避免无障碍焦点自动滚动被位置修正打断后，读屏把整列当做一个容器朗读（偶发焦点粘连）
+  // 读屏开启时：不做 maintainVisibleContentPosition 的自动偏移修正（焦点粘连的根因），
+  // 渲染窗口只适度加大到 8；之前 12 会让几十行同时挂载+读屏节点，滚动明显发卡
   const [screenReaderEnabled, setScreenReaderEnabled] = useState(false)
   useEffect(() => {
     let mounted = true
@@ -249,11 +249,22 @@ const List = forwardRef<ListType, ListProps>(({ onShowMenu, onMuiltSelectMode, o
     onMuiltSelectMode()
   }
 
+  const lastSaveTimeRef = useRef(0)
+  // 滚动时不再每帧都走一次 async 保存（每次都有 await/微任务），最多 200ms 记一次，
+  // 松手/惯性结束再补记精确位置
   const handleScroll = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (listFirstScrollRef.current) {
       listFirstScrollRef.current = false
       return
     }
+    const now = Date.now()
+    if (now - lastSaveTimeRef.current < 200) return
+    lastSaveTimeRef.current = now
+    void saveListPosition(listState.activeListId, nativeEvent.contentOffset?.y ?? 0)
+  }
+
+  const handleScrollEnd = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    lastSaveTimeRef.current = Date.now()
     void saveListPosition(listState.activeListId, nativeEvent.contentOffset?.y ?? 0)
   }
 
@@ -281,13 +292,15 @@ const List = forwardRef<ListType, ListProps>(({ onShowMenu, onMuiltSelectMode, o
     <FlatList
       ref={flatListRef}
       onScroll={handleScroll}
+      onScrollEndDrag={handleScrollEnd}
+      onMomentumScrollEnd={handleScrollEnd}
       style={styles.list}
       data={currentList}
-      maxToRenderPerBatch={4}
+      maxToRenderPerBatch={screenReaderEnabled ? 8 : 4}
       numColumns={rowInfo.current.rowNum}
       horizontal={false}
-      // updateCellsBatchingPeriod={80}
-      windowSize={screenReaderEnabled ? 12 : 5}
+      updateCellsBatchingPeriod={screenReaderEnabled ? 30 : 50}
+      windowSize={screenReaderEnabled ? 8 : 5}
       removeClippedSubviews={false}
       initialNumToRender={12}
       renderItem={renderItem}
