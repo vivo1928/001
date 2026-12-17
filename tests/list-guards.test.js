@@ -46,3 +46,12 @@ test('我的列表抽屉：从子页面返回后先重排再打开（防抽屉�
   assert.match(src, /drawer\.current\?\.fixWidth\(\)[\s\S]*?drawer\.current\?\.openDrawer\(\)/, '打开抽屉前应先调用 fixWidth 重排')
   assert.match(src, /registerComponentDidAppearListener/, '返回首页时应触发重排')
 })
+
+test('抽屉无障碍：打开时同步显示状态，并有兜底避免整页隐藏', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/components/common/DrawerLayoutFixed.tsx'), 'utf8')
+  assert.match(src, /openDrawer\(\) \{[\s\S]*?setDrawerOpened\(true\)/, 'openDrawer 应先置为打开')
+  assert.match(src, /openFallbackRef/, '应有打开兜底定时器')
+  assert.match(src, /renderNavigationView\(\)|importantForAccessibility=\{drawerOpened \? 'auto' : 'no-hide-descendants'\}/, '导航视图按打开状态显示')
+})

@@ -36,22 +36,39 @@ const DrawerLayoutFixed = forwardRef<DrawerLayoutFixedType, Props>(({ visibleNav
     fixDrawerWidth()
   }, [fixDrawerWidth]))
 
+  const openFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clearOpenFallback = useCallback(() => {
+    if (openFallbackRef.current) {
+      clearTimeout(openFallbackRef.current)
+      openFallbackRef.current = null
+    }
+  }, [])
   useImperativeHandle(ref, () => ({
     openDrawer() {
-      // 不在这里乐观置 true：若原生 openDrawer 静默失败，会留下“JS 认为已打开”
-      // 的坏状态，主内容被 no-hide-descendants 永久隐藏（读屏整页不可见）。
-      // 只依赖 onDrawerOpen / onDrawerSlide 的真实事件。
+      // 打开时先同步状态：部分设备/RN 版本 onDrawerOpen/onDrawerSlide 不回调，
+      // 若只等原生事件，导航抽屉内容会一直被 no-hide-descendants 藏着，
+      // 读屏就把抽屉里的多个列表项当成一条读。再用兜底定时器防止“原生其实没开、
+      // 状态却卡在 true”把主内容永久隐藏（读屏整页不可见）。
+      setDrawerOpened(true)
+      clearOpenFallback()
+      openFallbackRef.current = setTimeout(() => {
+        openFallbackRef.current = null
+        console.log('[Drawer] open fallback: no native callback')
+        setDrawerOpened(false)
+      }, 1200)
+      console.log('[Drawer] openDrawer')
       drawerLayoutRef.current?.openDrawer()
     },
     closeDrawer() {
       // 主动关闭时立刻同步状态：onDrawerClose 偶发丢失会让主内容一直 hidden，读屏就“看不见”整页
+      clearOpenFallback()
       setDrawerOpened(false)
       drawerLayoutRef.current?.closeDrawer()
     },
     fixWidth() {
       fixDrawerWidth()
     },
-  }), [fixDrawerWidth])
+  }), [fixDrawerWidth, clearOpenFallback])
 
   const handleLayout = useCallback((e: LayoutChangeEvent) => {
     // console.log('handleLayout', e.nativeEvent.layout.width, changedRef.current.width)
@@ -76,6 +93,11 @@ const DrawerLayoutFixed = forwardRef<DrawerLayoutFixedType, Props>(({ visibleNav
   }, [widthPercentage, widthPercentageMax])
 
   const handleDrawerOpen = useCallback((e: any) => {
+    if (openFallbackRef.current) {
+      clearTimeout(openFallbackRef.current)
+      openFallbackRef.current = null
+      console.log('[Drawer] native open callback')
+    }
     setDrawerOpened(true)
     props.onDrawerOpen?.(e)
   }, [props.onDrawerOpen])
@@ -83,11 +105,22 @@ const DrawerLayoutFixed = forwardRef<DrawerLayoutFixedType, Props>(({ visibleNav
   // 兜底：抽屉滑动/回弹过程中按偏移量同步状态，事件丢失时也能自愈
   const handleDrawerSlide = useCallback((e: any) => {
     const offset = e?.nativeEvent?.offset
-    if (typeof offset == 'number') setDrawerOpened(offset > 0.001)
+    if (typeof offset == 'number') {
+      if (openFallbackRef.current && offset > 0.001) {
+        clearTimeout(openFallbackRef.current)
+        openFallbackRef.current = null
+        console.log('[Drawer] native slide callback')
+      }
+      setDrawerOpened(offset > 0.001)
+    }
     props.onDrawerSlide?.(e)
   }, [props.onDrawerSlide])
 
   const handleDrawerClose = useCallback((e: any) => {
+    if (openFallbackRef.current) {
+      clearTimeout(openFallbackRef.current)
+      openFallbackRef.current = null
+    }
     setDrawerOpened(false)
     props.onDrawerClose?.(e)
   }, [props.onDrawerClose])
@@ -115,6 +148,7 @@ const DrawerLayoutFixed = forwardRef<DrawerLayoutFixedType, Props>(({ visibleNav
         <View
           style={{ marginRight: w == '100%' ? 0 : -1, flex: 1 }}
           importantForAccessibility={drawerOpened ? 'no-hide-descendants' : 'auto'}
+          collapsable={false}
         >
           {children}
         </View>
