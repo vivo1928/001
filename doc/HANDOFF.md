@@ -102,3 +102,15 @@
 - 安装器的指纹/签名冲突、卸载确认等必须 `handoff` 给用户
 - 本机 Ubuntu 出不了 APK（无 JDK/SDK/NDK/node_modules）；`scripts/termux-build.sh` 是给 Termux 的
 - 装机后日志：`/sdcard/lx-app.log`（关键行：`quality:switch:*`、`userapi:play url`、`playDetail:header:mount`）
+
+## 工作原则（用户 2026-12-18 强调，详见 `doc/经验与原则.md`）
+- 处理问题贯穿整条链路（App JS → 音源脚本 → 外部接口 → 其他改版 APK 对照），不要片面。
+- 不写死某个档位/平台：保留请求档位，逐档尝试，拿不到高档按真实码率折算档位上报，不能整条丢弃或冒充。
+- 不依赖关键词/时长等脆弱特征决定能否播放；特征最多用于微调超时预算。
+- 先拿证据再改：日志 + 同一条链接/同一首歌的实测对比；改完回归普通场景。
+
+## 音源脚本版本：雨欣 4.2.9（2026-12-18 23:48，已放 /sdcard/Download/DSH-Go/lx-sources/all/juhe-local.js、平板 /sdcard/音乐下载/雨欣-4.2.9.js）
+- 取链校验重构：低码率不再整条丢弃，按 URL 标记/大小探测得到真实档位，折算成音源声明档位上报；QQ 有声书 C400(96k) 报 128k（tx 声明最低档），普通 flac 正常报 flac。
+- 去掉“有声书固定 128k”和校验依赖关键词的做法（isAudiobook 仅用于超时预算提示）。
+- 后端档位超时 8s（无损 8s、高音质档 5s；长音频 11s/9s），总预算 14s（长音频 16s），留 App 20s 超时余量。
+- 手机脚本导入 URL：`http://127.0.0.1:8899/juhe-local.js?v=202612182350`
