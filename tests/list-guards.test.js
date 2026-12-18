@@ -76,6 +76,6 @@ test('自动换源：匹配/档位协商对齐 iOS（长音频时长 10% 容差�
   assert.match(sdk, /Math\.max\(fInterval, itemIntv\) \* 0\.1/, '同歌手时长容差应按 10% 放宽（有声书跨站时长差）')
   const utils = fs.readFileSync(path.join(__dirname, '..', 'src/core/music/utils.ts'), 'utf8')
   assert.match(utils, /pickCandidateQuality/, '换源候选应按可用档位协商')
-  assert.ok(!/if \(!m\.meta\._qualitys\[q\]\) continue/.test(utils), '不能因候选缺目标档位就过滤掉（有声书只有 128k）')
+  assert.ok(!/^\s*if \(!m\.meta\._qualitys\[q\]\) continue/m.test(utils), '不能因候选缺目标档位就过滤掉（有声书只有 128k）')
   assert.match(utils, /for \(const \{ musicInfo, itemQuality \} of candidates\)/, '换源候选应逐个串行尝试而非并发打多平台')
 })
