@@ -73,114 +73,6 @@ export const buildQualityFallbackOrder = (targetQuality: LX.Quality, musicInfo: 
   return [targetQuality, ...lower]
 }
 
-/**
- * 计算播放时可用的候选音质顺序（目标音质 + 降级链，去重并过滤 _qualitys 中存在的）
- */
-const buildCandidateQualities = (targetQuality: LX.Quality, musicInfo: LX.Music.MusicInfoOnline): LX.Quality[] => {
-  const _qualitys = musicInfo.meta?._qualitys ?? {}
-  const seen = new Set<LX.Quality>()
-  const result: LX.Quality[] = []
-  for (const q of buildQualityFallbackOrder(targetQuality, musicInfo)) {
-    const quality = q as LX.Quality
-    if (seen.has(quality)) continue
-    seen.add(quality)
-    if (_qualitys[quality] != null) result.push(quality)
-  }
-  return result
-}
-
-// 并发请求多个候选音质时，低档位只作为兜底：
-// - 目标（或更高）音质一成功就立刻采用；
-// - 低档位先返回时先压住，等高档位候选落定或宽限期到再兜底，
-//   避免「设置 320k 却因为 128k 响应更快而播 128k」，手动切档反而能拿到 320k。
-const CANDIDATE_DEGRADE_GRACE_MS = 2500
-
-/**
- * 并发请求多个候选音质，优先高档位；低档位仅在目标档失败/超时后兜底
- */
-const getMusicUrlConcurrent = async({ musicInfo, candidates, isRefresh, allowToggleSource, onToggleSource }: {
-  musicInfo: LX.Music.MusicInfoOnline
-  candidates: LX.Quality[]
-  isRefresh: boolean
-  allowToggleSource: boolean
-  onToggleSource: (musicInfo?: LX.Music.MusicInfoOnline) => void
-}): Promise<{ url: string, quality: LX.Quality }> => {
-  // 缓存预检：有缓存直接命中（最快），无需等待网络请求；候选按档位从高到低，取最高命中
-  const cacheHit = await Promise.all(candidates.map(async(q) => {
-    const url = await getStoreMusicUrl(musicInfo, q)
-    return { q, url }
-  })).then(list => list.find(item => item.url))
-  if (cacheHit?.url) return { url: cacheHit.url, quality: cacheHit.q }
-
-  const targetRank = qualityRank(candidates[0])
-  return new Promise<{ url: string, quality: LX.Quality }>((resolve, reject) => {
-    let settled = false
-    let remaining = candidates.length
-    let bestFallback: { rank: number, result: { url: string, quality: LX.Quality, musicInfo: LX.Music.MusicInfoOnline, isFromCache: boolean } } | null = null
-    let graceTimer: ReturnType<typeof setTimeout> | null = null
-    let lastError: any = null
-
-    const clearGrace = () => {
-      if (graceTimer) {
-        clearTimeout(graceTimer)
-        graceTimer = null
-      }
-    }
-    const finish = (result: { url: string, quality: LX.Quality, musicInfo: LX.Music.MusicInfoOnline, isFromCache: boolean }) => {
-      if (settled) return
-      settled = true
-      clearGrace()
-      if (result.musicInfo.id != musicInfo.id && !result.isFromCache) void saveMusicUrl(result.musicInfo, result.quality, result.url)
-      void saveMusicUrl(musicInfo, result.quality, result.url)
-      resolve({ url: result.url, quality: result.quality })
-    }
-    const acceptFallback = () => {
-      if (settled || !bestFallback) return
-      finish(bestFallback.result)
-    }
-    const onFail = (err: any) => {
-      lastError = err
-      if (settled) return
-      if (remaining === 0) {
-        if (bestFallback) acceptFallback()
-        else reject(lastError ? lastError : new Error('all candidates failed'))
-      }
-    }
-    const onResult = (result: { url: string, quality: LX.Quality, musicInfo: LX.Music.MusicInfoOnline, isFromCache: boolean }) => {
-      if (settled) return
-      const rank = qualityRank(result.quality)
-      // 达到或超过目标档位：立刻采用
-      if (rank <= targetRank) {
-        finish(result)
-        return
-      }
-      // 降级结果：先压住，等目标档位候选落定；宽限期到或所有候选都失败才用
-      if (!bestFallback || rank < bestFallback.rank) bestFallback = { rank, result }
-      if (remaining === 0) {
-        acceptFallback()
-        return
-      }
-      if (!graceTimer) {
-        graceTimer = setTimeout(() => {
-          graceTimer = null
-          acceptFallback()
-        }, CANDIDATE_DEGRADE_GRACE_MS)
-      }
-    }
-
-    candidates.forEach((quality) => {
-      handleGetOnlineMusicUrl({ musicInfo, quality, onToggleSource, isRefresh, allowToggleSource }).then((result) => {
-        remaining--
-        onResult(result)
-      }).catch((err) => {
-        remaining--
-        onFail(err)
-      })
-    })
-  })
-}
-
-
 export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSource = true, onToggleSource = () => {}, forPlayback = false }: {
   musicInfo: LX.Music.MusicInfoOnline
   quality?: LX.Quality
@@ -282,25 +174,10 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
   }
 
   try {
-    // 播放场景（未显式指定音质）：并发请求候选音质，谁先拿到有效链接用谁
-    if (!quality) {
-      const candidates = buildCandidateQualities(targetQuality, musicInfo)
-      if (candidates.length > 1) {
-        try {
-          const result = await getMusicUrlConcurrent({ musicInfo, candidates, isRefresh, allowToggleSource, onToggleSource })
-          if (result.url) {
-            // 用实际解析成功的音质判定模式（并发降级时返回的可能是降级音质，如 flac 代替 atmos），
-            // 并返回它对应的稳定 cacheKey，保证播放 track 命中同一块磁盘缓存
-            if (forPlayback) await applyAudioModeForQuality(result.quality)
-            markActualQuality(result.quality)
-            return { url: result.url, cacheKey: getPlayCacheKey(musicInfo, result.quality), quality: result.quality }
-          }
-        } catch {
-          // 并发全部失败，回退到单音质请求（保留切源逻辑）
-        }
-      }
-    }
-
+    // 与上游 / iOS 无障碍版一致：一次播放只向当前音源发一条取链请求（目标档位），
+    // 降档由音源脚本在自身声明的档位链里完成并上报真实档位；
+    // 不再由 App 并发请求多个候选档位（长音频后端慢时会把源打限流、还把换源放大成连环失败）。
+    // 说明：脚本回包带 quality（musicUrlMeta）时，下面会按真实档位做缓存 key 与显示。
     return await handleGetOnlineMusicUrl({ musicInfo, quality, onToggleSource, isRefresh, allowToggleSource }).then(async({ url, quality: resultQuality, musicInfo: targetMusicInfo, isFromCache }) => {
       if (targetMusicInfo.id != musicInfo.id && !isFromCache) void saveMusicUrl(targetMusicInfo, resultQuality, url)
       void saveMusicUrl(musicInfo, resultQuality, url)

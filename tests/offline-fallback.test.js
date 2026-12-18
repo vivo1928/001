@@ -5,6 +5,7 @@ const { loadModule } = require('./helpers/loadModule')
 // 可控桩：模拟解析失败/成功
 const stub = {
   resolveImpl: null, // () => Promise<{url, quality}> 或抛错
+  calls: [],
   tempQualities: [],
   isCachedImpl: async() => false,
   savedUrls: [],
@@ -38,7 +39,11 @@ const buildModule = () => loadModule('src/core/music/online.ts', {
     setTempPlayQuality: (q, id) => { stub.tempQualities.push({ q, id }) },
     handleGetOnlineLyricInfo: async() => ({}),
     handleGetOnlineMusicUrl: async(args) => {
-      const r = await stub.resolveImpl(args.musicInfo, args.quality)
+      // 与真实实现一致：未显式指定 quality 时用 getPlayQuality（这里桩为 320k）；
+      // 真实脚本会在自身档位链里降级并把真实档位放到返回的 quality 里
+      const q = args.quality ?? '320k'
+      stub.calls.push(q)
+      const r = await stub.resolveImpl(args.musicInfo, q)
       return { musicInfo, isFromCache: false, ...r }
     },
     handleGetOnlinePicUrl: async() => ({ url: '', musicInfo: {}, isFromCache: false }),
@@ -221,32 +226,32 @@ test('E1: 播放自动降级时把实际档位写入本曲临时音质（界面�
   assert.deepStrictEqual(stub.tempQualities, [{ q: '128k', id: 'song1' }])
 })
 
-test('F1: 并发取链优先目标档位，不让更快的 128k 抢先', async() => {
+test('F1: 播放取链只向音源发一条请求（与 iOS 一致，不再并发候选档位）', async() => {
   const mi = { ...musicInfo, meta: { _qualitys: { '320k': { size: 1 }, '128k': { size: 1 } } } }
   stub.isCachedImpl = async() => false
   stub.savedMetas = []
   stub.meta = { url: '', ts: 0, expired: true }
   stub.tempQualities = []
-  stub.resolveImpl = (m, q) => new Promise((resolve) => {
-    setTimeout(() => resolve({ url: 'https://cdn.example/' + q, quality: q }), q == '128k' ? 10 : 80)
-  })
+  stub.calls = []
+  stub.resolveImpl = (m, q) => Promise.resolve({ url: 'https://cdn.example/' + q, quality: q })
   const mod = buildModule().getMusicUrl
   const result = await mod({ musicInfo: mi, isRefresh: false, forPlayback: true })
-  assert.strictEqual(result.cacheKey, 'lx:kg:320k:song1', '应等到 320k 而不是用更快的 128k')
+  assert.deepStrictEqual(stub.calls, ['320k'], '一次播放只发一条取链请求（目标档位）')
+  assert.strictEqual(result.cacheKey, 'lx:kg:320k:song1', '目标档位能拿到就用目标档位')
 })
 
-test('F2: 目标档位失败时低档位兜底，并记录实际档位', async() => {
+test('F2: 脚本在自身链路降档时，App 按回包的真实档位记录与缓存', async() => {
   const mi = { ...musicInfo, meta: { _qualitys: { '320k': { size: 1 }, '128k': { size: 1 } } } }
   stub.isCachedImpl = async() => false
   stub.savedMetas = []
   stub.meta = { url: '', ts: 0, expired: true }
   stub.tempQualities = []
-  stub.resolveImpl = (m, q) => {
-    if (q == '320k') return Promise.reject(new Error('320k unavailable'))
-    return new Promise((resolve) => setTimeout(() => resolve({ url: 'https://cdn.example/128k.mp3', quality: '128k' }), 10))
-  }
+  stub.calls = []
+  // 模拟 4.2.9 脚本：请求 320k，但实际只拿到 128k，并在回包里上报真实档位
+  stub.resolveImpl = () => Promise.resolve({ url: 'https://cdn.example/128k.mp3', quality: '128k' })
   const mod = buildModule().getMusicUrl
   const result = await mod({ musicInfo: mi, isRefresh: false, forPlayback: true })
+  assert.deepStrictEqual(stub.calls, ['320k'])
   assert.strictEqual(result.cacheKey, 'lx:kg:128k:song1')
   assert.strictEqual(result.quality, '128k')
   assert.deepStrictEqual(stub.tempQualities, [{ q: '128k', id: 'song1' }])
