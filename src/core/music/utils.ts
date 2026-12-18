@@ -304,29 +304,39 @@ export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggl
 }> => {
   if (!await global.lx.apiInitPromise[0]) throw new Error('source init failed')
 
-  // 过滤出可尝试的候选源
+  // 候选源：不再要求候选歌曲声明里有“目标档位”。有声书等长音频在其他平台常只有 128k，
+  // 原来 `if (!m.meta._qualitys[q]) continue` 会把所有候选过滤掉，直接“换源失败”
+  // （iOS 版会按平台声明/可用档位协商后再解析）。
+  const pickCandidateQuality = (m: LX.Music.MusicInfoOnline): LX.Quality => {
+    const want = quality ?? getPlayQuality(settingState.setting['player.playQuality'], m)
+    if (m.meta?._qualitys?.[want]) return want
+    const declared = (global.lx.qualityList as any)?.[m.source] as LX.Quality[] | undefined
+    const order: LX.Quality[] = ['master', 'atmos_plus', 'atmos', 'hires', 'flac24bit', 'flac', '320k', '192k', '128k', '64k', '32k']
+    for (const q of order) {
+      if (m.meta?._qualitys?.[q] && (!declared || declared.includes(q))) return q
+    }
+    for (const q of Object.keys(m.meta?._qualitys || {})) {
+      if (!declared || declared.includes(q as LX.Quality)) return q as LX.Quality
+    }
+    return want
+  }
   const candidates: Array<{ musicInfo: LX.Music.MusicInfoOnline, itemQuality: LX.Quality }> = []
   for (const m of musicInfos) {
     if (retryedSource.includes(m.source)) continue
     if (!assertApiSupport(m.source)) continue
-    const q = quality ?? getPlayQuality(settingState.setting['player.playQuality'], m)
-    if (!m.meta._qualitys[q]) continue
-    candidates.push({ musicInfo: m, itemQuality: q })
+    candidates.push({ musicInfo: m, itemQuality: pickCandidateQuality(m) })
   }
   if (!candidates.length) throw new Error(global.i18n.t('toggle_source_failed'))
 
-  // 并发请求所有候选源的 URL，取最先成功者（对应各自音质）
-  interface UrlResult {
-    url: string
-    musicInfo: LX.Music.MusicInfoOnline
-    quality: LX.Quality
-    isFromCache: boolean
-  }
-  const requests = candidates.map(async({ musicInfo, itemQuality }) => {
+  // 与 iOS 无障碍版的跨站换源一致：按候选顺序逐个尝试（不并发打多个平台），
+  // 避免一次换源同时对多个源取链把音源后端打到限流
+  let firstErr: any = null
+  for (const { musicInfo, itemQuality } of candidates) {
     const cachedUrl = await getStoreMusicUrl(musicInfo, itemQuality)
     if (cachedUrl && !isRefresh) {
-      const cacheResult: UrlResult = { url: cachedUrl, musicInfo, quality: itemQuality, isFromCache: true }
-      return cacheResult
+      console.log('toggle ok: ', musicInfo.source, musicInfo.name)
+      onToggleSource(musicInfo)
+      return { url: cachedUrl, musicInfo, quality: itemQuality, isFromCache: true }
     }
     let reqPromise
     try {
@@ -334,30 +344,18 @@ export const getOnlineOtherSourceMusicUrl = async({ musicInfos, quality, onToggl
     } catch (err: any) {
       reqPromise = Promise.reject(err)
     }
-    return reqPromise.then(({ url, type }: { url: string, type: LX.Quality }) => {
-      const result: UrlResult = { musicInfo, url, quality: type, isFromCache: false }
-      return result
-    })
-  })
-
-  return new Promise<UrlResult>((resolve, reject) => {
-    let fulfilled = false
-    let remaining = requests.length
-    let firstErr: any = null
-    for (const p of requests) {
-      p.then((result: UrlResult) => {
-        if (fulfilled) return
-        fulfilled = true
-        console.log('toggle ok: ', result.musicInfo.source, result.musicInfo.name)
-        onToggleSource(result.musicInfo)
-        resolve(result)
-      }).catch((err: any) => {
-        if (!firstErr && err?.message != requestMsg.tooManyRequests) firstErr = err
-        remaining--
-        if (!fulfilled && remaining == 0) reject(firstErr ?? new Error(global.i18n.t('toggle_source_failed')))
-      })
+    try {
+      const result = await reqPromise as { url: string, type: LX.Quality }
+      if (result.url) {
+        console.log('toggle ok: ', musicInfo.source, musicInfo.name)
+        onToggleSource(musicInfo)
+        return { url: result.url, musicInfo, quality: result.type, isFromCache: false }
+      }
+    } catch (err: any) {
+      if (!firstErr && err?.message != requestMsg.tooManyRequests) firstErr = err
     }
-  })
+  }
+  throw firstErr ?? new Error(global.i18n.t('toggle_source_failed'))
 }
 
 /**

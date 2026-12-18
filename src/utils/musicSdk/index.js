@@ -129,25 +129,33 @@ export const findMusic = async(musicInfo) => {
   const fSinger = filterStr(sortSingle(singer)).toLowerCase()
   const fAlbumName = filterStr(albumName).toLowerCase()
   const fInterval = getIntv(interval)
+  // 时长容差：同歌手时按较长一方 10%（最少 5 秒）。有声书/儿歌各站剪辑时长常差十几秒，
+  // 固定 ±5 秒会把正确候选全否决；对齐 iOS 无障碍版 MusicSourceMatcher 的做法
+  const isIntvOk = (itemIntv, itemSinger) => {
+    if (!fInterval || !itemIntv) return true
+    const diff = Math.abs(fInterval - itemIntv)
+    if (diff <= 5) return true
+    const fs = itemSinger || ''
+    const sameSinger = !!fSinger && !!fs && (fSinger.includes(fs) || fs.includes(fSinger))
+    return sameSinger && diff <= Math.max(5, Math.max(fInterval, itemIntv) * 0.1)
+  }
   // 任一源返回结果即做“强匹配”检查（歌名完全一致 + 歌手一致 + 时长一致），
   // 命中即可提前结束搜索等待，显著缩短自动换源耗时
   const onSettled = (_i, list) => {
     if (!list || !Array.isArray(list.list)) return false
     for (const item of list.list) {
       const itemIntv = getIntv(item.interval)
-      if (Math.abs((fInterval || itemIntv) - (itemIntv || fInterval)) > 5) continue
+      const itemF = filterStr(sortSingle(item.singer).toLowerCase())
+      if (!isIntvOk(itemIntv, itemF)) continue
       if (filterStr(String(item.name ?? '').toLowerCase()) != fMusicName) continue
-      if (fSinger) {
-        const itemF = filterStr(sortSingle(item.singer).toLowerCase())
-        if (!(fSinger.includes(itemF) || itemF.includes(fSinger))) continue
-      }
+      if (fSinger && !(fSinger.includes(itemF) || itemF.includes(fSinger))) continue
       return true
     }
     return false
   }
   const lists = (await collectSearchResults(tasks, 2500, onSettled)).filter(s => s)
 
-  const isEqualsInterval = (intv) => Math.abs((fInterval || intv) - (intv || fInterval)) <= 5
+  const isEqualsInterval = (intv, itemSinger) => isIntvOk(intv, itemSinger)
   const isEqualsVersionMusicNameChar = (name) => {
     for (const char of versionChars) {
       if (name.includes(char) != fMusicName.includes(char)) return false
@@ -184,7 +192,7 @@ export const findMusic = async(musicInfo) => {
       item.fAlbumName = filterStr(String(item.albumName ?? '').toLowerCase())
       item.fInterval = getIntv(item.interval)
       // console.log(fMusicName, item.fMusicName, item.source)
-      if (!isEqualsInterval(item.fInterval)) {
+      if (!isEqualsInterval(item.fInterval, item.fSinger)) {
         item.name = null
         continue
       }

@@ -67,3 +67,15 @@ test('播放取链：只发单条请求（与 iOS 一致），不再并发候选
   assert.ok(!/isLongAudioTrack|reason: 'longAudio'/.test(cache), '智能预取不能跳过任何音频（长短音频都要预缓存）')
   assert.match(cache, /await prefetchOne\(item\.musicInfo, token\)/, '窗口内每首歌都走预取')
 })
+
+test('自动换源：匹配/档位协商对齐 iOS（长音频时长 10% 容差、候选不要求目标档位、串行尝试）', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  const sdk = fs.readFileSync(path.join(__dirname, '..', 'src/utils/musicSdk/index.js'), 'utf8')
+  assert.match(sdk, /isIntvOk/, '应有同歌手的时长宽容匹配')
+  assert.match(sdk, /Math\.max\(fInterval, itemIntv\) \* 0\.1/, '同歌手时长容差应按 10% 放宽（有声书跨站时长差）')
+  const utils = fs.readFileSync(path.join(__dirname, '..', 'src/core/music/utils.ts'), 'utf8')
+  assert.match(utils, /pickCandidateQuality/, '换源候选应按可用档位协商')
+  assert.ok(!/if \(!m\.meta\._qualitys\[q\]\) continue/.test(utils), '不能因候选缺目标档位就过滤掉（有声书只有 128k）')
+  assert.match(utils, /for \(const \{ musicInfo, itemQuality \} of candidates\)/, '换源候选应逐个串行尝试而非并发打多平台')
+})
