@@ -57,13 +57,13 @@ test('抽屉无障碍：打开时同步显示状态，并有兜底避免整页�
   assert.match(src, /renderNavigationView\(\)|importantForAccessibility=\{drawerOpened \? 'auto' : 'no-hide-descendants'\}/, '导航视图按打开状态显示')
 })
 
-test('播放取链：只发单条请求（与 iOS 一致），不再并发候选档位；长音频不做后台预取风暴', () => {
+test('播放取链：只发单条请求（与 iOS 一致），不再并发候选档位；智能预取对所有音频生效', () => {
   const fs = require('node:fs')
   const path = require('node:path')
   const online = fs.readFileSync(path.join(__dirname, '..', 'src/core/music/online.ts'), 'utf8')
   assert.ok(!/getMusicUrlConcurrent|buildCandidateQualities/.test(online), '不应再有并发候选档位取链')
   assert.match(online, /handleGetOnlineMusicUrl\(\{ musicInfo, quality, onToggleSource, isRefresh, allowToggleSource \}\)/, '播放应走单次 handleGetOnlineMusicUrl')
   const cache = fs.readFileSync(path.join(__dirname, '..', 'src/core/cache/smartCache.ts'), 'utf8')
-  assert.match(cache, /isLongAudioTrack\(item\.musicInfo\)/, '后台窗口预取应跳过 6 分钟以上的长音频')
-  assert.match(cache, /reason: 'longAudio'/, '应记录长音频跳过原因')
+  assert.ok(!/isLongAudioTrack|reason: 'longAudio'/.test(cache), '智能预取不能跳过任何音频（长短音频都要预缓存）')
+  assert.match(cache, /await prefetchOne\(item\.musicInfo, token\)/, '窗口内每首歌都走预取')
 })

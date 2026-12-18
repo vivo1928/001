@@ -182,15 +182,6 @@ const prefetchOne = async(musicInfo: LX.Player.PlayMusicInfo['musicInfo'], token
  */
 const isBackgroundOnly = () => settingState.setting['player.isSmartCacheBackgroundOnly'] === true
 
-// 长音频（有声书/播客单集）不做“后面 N 首”的整章预下载：一次后台窗口会连拉几十章、
-// 既占存储又跟当前播放抢音源后端（与 iOS 无障碍版不同，它有预取风暴时更容易换源失败）
-const LONG_AUDIO_SEC = 360
-const intervalToSec = (iv: any) => {
-  if (typeof iv === 'number') return Number.isFinite(iv) ? iv : 0
-  const m = /^(\d+):(\d+)$/.exec(String(iv ?? ''))
-  return m ? (+m[1]) * 60 + (+m[2]) : 0
-}
-const isLongAudioTrack = (musicInfo: any) => intervalToSec(musicInfo?.interval) >= LONG_AUDIO_SEC
 
 export const runWindow = async() => {
   try {
@@ -205,10 +196,6 @@ export const runWindow = async() => {
     userApiLog('smartcache window', { appState: AppState.currentState, count, upcoming: upcoming.length })
     for (const item of upcoming) {
       if (token != runToken) return
-      if (isLongAudioTrack(item.musicInfo)) {
-        userApiLog('smartcache skip', { reason: 'longAudio', id: (item.musicInfo as any)?.id, interval: (item.musicInfo as any)?.interval })
-        continue
-      }
       await prefetchOne(item.musicInfo, token)
     }
   } catch (err) {
