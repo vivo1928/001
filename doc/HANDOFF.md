@@ -114,3 +114,9 @@
 - 去掉“有声书固定 128k”和校验依赖关键词的做法（isAudiobook 仅用于超时预算提示）。
 - 后端档位超时 8s（无损 8s、高音质档 5s；长音频 11s/9s），总预算 14s（长音频 16s），留 App 20s 超时余量。
 - 手机脚本导入 URL：`http://127.0.0.1:8899/juhe-local.js?v=202612182350`
+
+## 最新装机：691（v1.9.4，2026-12-19 00:24，versionCode 101）
+- 包：`/sdcard/Download/DSH-Go/lxmusic-691.apk`（tag v1.9.4-691），平板 `/sdcard/音乐下载/LXMusic-1.9.4-691.apk`
+- App 改动：对照 iOS 无障碍版（github.com/3502408704/LXMusic-iOS），移除播放时 App 并发多候选档位取链，改回单请求（`handleGetOnlineMusicUrl({musicInfo, quality,...})`，脚本自己在声明档位链里降级并通过 musicUrlMeta 上报真实档位）；智能预取仍对所有音频（含长音频）生效（用户要求，688 曾错误跳过长音频，已撤销）。
+- 实测：安装后播放《星期五有鬼476 恶狗》（有声书）— 单条请求成功，`tx 320k 实际为 192k，按 128k 上报`，缓冲后 playerPlaying。
+- 手机脚本：行为上是 4.2.9（加载提示仍是旧 banner v4.2.7，重新导入 URL 可显示 v4.2.9）：`http://127.0.0.1:8899/juhe-local.js?v=202612190030`
