@@ -175,9 +175,9 @@ export default {
   /**
    * 获取歌手歌曲列表（iOS 新接口优先：r.s?stype=artist2music；失败由上层回退按歌手名搜索）
    */
-  async getSingerSongList(singerid, page, limit) {
+  async getSingerSongList(singerid, page, limit, singerName = '') {
     if (!singerid) throw new Error('歌手不存在')
-    const qs = `all=&ft=music&stype=artist2music&artistid=${encodeURIComponent(singerid)}&pn=${page - 1}&rn=${limit}&mobi=1&encoding=utf8&rformat=json&client=kt&vipver=MUSIC_9.1.0&show_copyright_off=0`
+    const qs = `all=${encodeURIComponent(singerName || '')}&ft=music&stype=artist2music&artistid=${encodeURIComponent(singerid)}&pn=${page - 1}&rn=${limit}&mobi=1&encoding=utf8&rformat=json&client=kt&vipver=MUSIC_9.1.0&show_copyright_off=0`
     const { body } = await httpFetch(`https://search.kuwo.cn/r.s?${qs}`, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.100 Safari/537.36',
