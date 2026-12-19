@@ -120,3 +120,14 @@
 - App 改动：对照 iOS 无障碍版（github.com/3502408704/LXMusic-iOS），移除播放时 App 并发多候选档位取链，改回单请求（`handleGetOnlineMusicUrl({musicInfo, quality,...})`，脚本自己在声明档位链里降级并通过 musicUrlMeta 上报真实档位）；智能预取仍对所有音频（含长音频）生效（用户要求，688 曾错误跳过长音频，已撤销）。
 - 实测：安装后播放《星期五有鬼476 恶狗》（有声书）— 单条请求成功，`tx 320k 实际为 192k，按 128k 上报`，缓冲后 playerPlaying。
 - 手机脚本：行为上是 4.2.9（加载提示仍是旧 banner v4.2.7，重新导入 URL 可显示 v4.2.9）：`http://127.0.0.1:8899/juhe-local.js?v=202612190030`
+
+## 最新装机：696（v1.9.4，versionCode 103，2026-12-19 20:27）
+- 包：`/sdcard/Download/DSH-Go/lxmusic-696.apk`，平板 `/sdcard/音乐下载/LXMusic-1.9.4-696.apk`；commit `fdf78a6`
+- 改动（五站 QQ/网易/咪咕/酷我/酷狗，新接口优先、失败静默回退旧接口）：
+  - 搜索：QQ 专辑/歌手/歌单走签名 `musics.fcg`（歌单 `search_type=3`，旧 soso 兜底）；网易专辑/歌手/歌单走普通 GET `cloudsearch/pc`（旧 eapi 兜底；歌曲搜索保留 eapi 因普通 GET `search/song/list/page` 实测返回 400）；酷我歌单搜索 https 新参数；酷狗专辑/歌手/歌单搜索走 `mobiles.kugou.com`（旧 msearch 兜底）
+  - 热词：网易普通 GET、酷狗 msearch、咪咕 https v3、酷我 https 新参数；QQ 原本已是 musicu HotkeyService
+  - 歌手歌曲：QQ 换 `musichall.song_list_server`（旧 module 兜底）；网易普通 GET `artist/{id}` hotSongs（旧 eapi 兜底）；酷我新增 `r.s?stype=artist2music`（必须带 all=歌手名，否则无 abslist）；咪咕 `singer_songs.do`（旧 querySingerSong 兜底）；酷狗保留旧接口
+  - 歌单页/详情：网易歌单列表普通 GET、详情保留 eapi；酷狗歌单页改 `https://www2.kugou.com/...` + Host 头；QQ 歌单详情优先 `uniform_get_Dissinfo`（旧 fcg_ucc 兜底）；酷我/咪咕详情接口本来就同 iOS
+  - 排行榜：QQ/酷我/网易在原有内置全量榜单上合并新接口补充（只增不减：QQ 32、酷我 54、网易 68）；酷狗改 https 正式主机；网易榜单曲目用普通 GET `v6/playlist/detail`（旧 weapi 兜底）
+- 未改（仍走原实现，旧接口本来可用）：网易歌曲搜索、网易歌单详情/标签、网易专辑详情、酷狗歌手歌曲、酷狗歌单详情、酷我/咪咕专辑详情；统一四类缓存/聚合 hasMore/重复页保护/网络重试未加
+- 实测日志：`perf:boards {"source":"tx","count":32}`；搜索页热词来自酷狗新接口。手机安装器显示 1.9.4→1.9.4 更新成功，App 启动 `session app v1.9.4`，已停在搜索页待用户人工复测。

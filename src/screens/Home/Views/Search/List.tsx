@@ -65,16 +65,25 @@ export default forwardRef<ListType, ListProps>(({ onSearch }, ref) => {
     }
   }, [loadSeq, listType])
 
+  // 四个列表常驻挂载、只切换显隐：避免每次切页签卸载/重建列表（读屏下 FlatList↔RecyclerListView 重建尤其卡）
+  // 隐藏的列表 display:none，同时从无障碍树移除；切回时直接显示已有结果。
   return (
-    showBlankView
-      ? <BlankView ref={blankViewRef} onSearch={onSearch} />
-      : (
-          <View style={{ flex: 1 }}>
-            {listType === 'music' && <MusicList ref={musicListRef} />}
-            {listType === 'songlist' && <SonglistList ref={songlistListRef} />}
-            {listType === 'album' && <AlbumList ref={albumListRef} />}
-            {listType === 'singer' && <SingerList ref={singerListRef} />}
-          </View>
-        )
+    <View style={{ flex: 1 }}>
+      {showBlankView ? <BlankView ref={blankViewRef} onSearch={onSearch} /> : null}
+      <View style={[{ flex: 1 }, showBlankView && { display: 'none' }]}>
+        <View style={[{ flex: 1 }, listType !== 'music' && { display: 'none' }]} importantForAccessibility={listType === 'music' ? 'auto' : 'no-hide-descendants'}>
+          <MusicList ref={musicListRef} />
+        </View>
+        <View style={[{ flex: 1 }, listType !== 'songlist' && { display: 'none' }]} importantForAccessibility={listType === 'songlist' ? 'auto' : 'no-hide-descendants'}>
+          <SonglistList ref={songlistListRef} />
+        </View>
+        <View style={[{ flex: 1 }, listType !== 'album' && { display: 'none' }]} importantForAccessibility={listType === 'album' ? 'auto' : 'no-hide-descendants'}>
+          <AlbumList ref={albumListRef} />
+        </View>
+        <View style={[{ flex: 1 }, listType !== 'singer' && { display: 'none' }]} importantForAccessibility={listType === 'singer' ? 'auto' : 'no-hide-descendants'}>
+          <SingerList ref={singerListRef} />
+        </View>
+      </View>
+    </View>
   )
 })

@@ -86,13 +86,14 @@ export default forwardRef<SingerListType, {}>((props, ref) => {
 
   const loadList = async (text: string, source: Source) => {
     clearRetryTimer() // 新搜索取消之前的重试
-    listRef.current?.setList([], false, false)
+    const cached = searchSingerState.searchText == text && searchSingerState.source == source && searchSingerState.listInfos[searchSingerState.source]!.list.length
+    if (!cached) listRef.current?.setList([], false, false)
     // 新搜索时清除旧缓存，避免上次搜索结果残留
     if (searchSingerState.searchText != text) {
       clearListInfo(source)
       if (searchSingerState.source != source) clearListInfo(searchSingerState.source)
     }
-    if (searchSingerState.searchText == text && searchSingerState.source == source && searchSingerState.listInfos[searchSingerState.source]!.list.length) {
+    if (cached) {
       searchInfoRef.current.text = text
       searchInfoRef.current.source = source
       const info = searchSingerState.listInfos[source]!

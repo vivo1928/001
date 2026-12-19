@@ -179,13 +179,14 @@ export default forwardRef<AlbumListType, {}>((props, ref) => {
 
   const loadList = async (text: string, source: Source) => {
     clearRetryTimer() // 新搜索取消之前的重试
-    listRef.current?.setList([], false)
+    const cached = searchAlbumState.searchText == text && searchAlbumState.source == source && searchAlbumState.listInfos[searchAlbumState.source]!.list.length
+    if (!cached) listRef.current?.setList([], false)
     // 新搜索时清除旧缓存，避免上次搜索结果残留/空列表被缓存
     if (searchAlbumState.searchText != text) {
       clearListInfo(source)
       if (searchAlbumState.source != source) clearListInfo(searchAlbumState.source)
     }
-    if (searchAlbumState.searchText == text && searchAlbumState.source == source && searchAlbumState.listInfos[searchAlbumState.source]!.list.length) {
+    if (cached) {
       searchInfoRef.current.text = text
       searchInfoRef.current.source = source
       const info = searchAlbumState.listInfos[source]!

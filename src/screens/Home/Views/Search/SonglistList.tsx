@@ -21,8 +21,9 @@ export default forwardRef<MusicListType, {}>((props, ref) => {
   useImperativeHandle(ref, () => ({
     async loadList(text, source) {
       // const listDetailInfo = searchSonglistState.listDetailInfo
-      listRef.current?.setList([], source == 'all')
-      if (searchSonglistState.searchText == text && searchSonglistState.source == source && searchSonglistState.listInfos[searchSonglistState.source]!.list.length) {
+      const cached = searchSonglistState.searchText == text && searchSonglistState.source == source && searchSonglistState.listInfos[searchSonglistState.source]!.list.length
+      if (!cached) listRef.current?.setList([], source == 'all')
+      if (cached) {
         searchInfoRef.current.text = text
         searchInfoRef.current.source = source
         const info = searchSonglistState.listInfos[source]!

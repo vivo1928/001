@@ -40,39 +40,27 @@ export default forwardRef<MusicListType, MusicListProps>(({ componentId }, ref) 
       clearListDetail()
       const listDetailInfo = songlistState.listDetailInfo
       listRef.current?.setList([])
+      const mergeInfo = (apiInfo?: { name?: string, img?: string, desc?: string, play_count?: string }) => ({
+        name: info.name || apiInfo?.name || listDetailInfo.info.name || '',
+        desc: apiInfo?.desc || listDetailInfo.info.desc || info.desc || '',
+        playCount: apiInfo?.play_count || listDetailInfo.info.play_count || info.play_count || '',
+        imgUrl: info.img || apiInfo?.img || listDetailInfo.info.img,
+      })
       if (listDetailInfo.id == id && listDetailInfo.source == source && listDetailInfo.list.length) {
+        headerRef.current?.setInfo(mergeInfo(listDetailInfo.info))
         requestAnimationFrame(() => {
           listRef.current?.setList(listDetailInfo.list)
-          headerRef.current?.setInfo({
-            name: (info.name || listDetailInfo.info.name) ?? '',
-            // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-            desc: listDetailInfo.info.desc || info.desc || '',
-            playCount: (info.play_count ?? listDetailInfo.info.play_count) ?? '',
-            imgUrl: info.img ?? listDetailInfo.info.img,
-          })
         })
       } else {
         listRef.current?.setStatus('loading')
         const page = 1
         setListDetailInfo(info.source, info.id)
-        headerRef.current?.setInfo({
-          name: (info.name || listDetailInfo.info.name) ?? '',
-          // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-          desc: listDetailInfo.info.desc || info.desc || '',
-          playCount: (info.play_count ?? listDetailInfo.info.play_count) ?? '',
-          imgUrl: info.img ?? listDetailInfo.info.img,
-        })
+        headerRef.current?.setInfo(mergeInfo())
         return getListDetail(id, source, page).then((listDetail) => {
           const result = setListDetail(listDetail, id, page)
           if (isUnmountedRef.current) return
+          headerRef.current?.setInfo(mergeInfo(listDetail.info))
           requestAnimationFrame(() => {
-            headerRef.current?.setInfo({
-              name: (info.name || listDetailInfo.info.name) ?? '',
-              // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
-              desc: listDetailInfo.info.desc || info.desc || '',
-              playCount: (info.play_count ?? listDetailInfo.info.play_count) ?? '',
-              imgUrl: info.img ?? listDetailInfo.info.img,
-            })
             listRef.current?.setList(result.list)
             listRef.current?.setStatus(songlistState.listDetailInfo.maxPage <= page ? 'end' : 'idle')
           })
@@ -103,6 +91,12 @@ export default forwardRef<MusicListType, MusicListProps>(({ componentId }, ref) 
     getListDetail(songlistState.listDetailInfo.id, songlistState.listDetailInfo.source, page, true).then((listDetail) => {
       const result = setListDetail(listDetail, songlistState.listDetailInfo.id, page)
       if (isUnmountedRef.current) return
+      headerRef.current?.setInfo({
+        name: info.name || listDetail.info?.name || '',
+        desc: listDetail.info?.desc || songlistState.listDetailInfo.info.desc || info.desc || '',
+        playCount: listDetail.info?.play_count || songlistState.listDetailInfo.info.play_count || info.play_count || '',
+        imgUrl: info.img || listDetail.info?.img || '',
+      })
       listRef.current?.setList(result.list)
       listRef.current?.setStatus(songlistState.listDetailInfo.maxPage <= page ? 'end' : 'idle')
     }).catch(() => {

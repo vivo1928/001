@@ -55,11 +55,10 @@ export default () => {
       renderItem={renderItem}
       keyExtractor={getkey}
       contentContainerStyle={styles.content}
-      maxToRenderPerBatch={5}
-      // updateCellsBatchingPeriod={80}
-      windowSize={5}
-      // removeClippedSubviews={true}
-      initialNumToRender={2}
+      maxToRenderPerBatch={10}
+      updateCellsBatchingPeriod={50}
+      windowSize={11}
+      initialNumToRender={SETTING_SCREENS.length}
     />
   )
 }

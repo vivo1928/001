@@ -42,7 +42,7 @@ export default {
     else state.listDetailInfo.total = result.limit * page
     state.listDetailInfo.limit = result.limit
     state.listDetailInfo.page = page
-    state.listDetailInfo.info = { ...result.info }
+    if (result.info && Object.keys(result.info).length) state.listDetailInfo.info = { ...state.listDetailInfo.info, ...result.info }
     state.listDetailInfo.maxPage = Math.ceil(state.listDetailInfo.total / result.limit)
 
     return state.listDetailInfo
