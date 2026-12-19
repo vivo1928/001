@@ -227,9 +227,36 @@ export default {
     //   list,
     //   source: 'tx',
     // }
-    this.list = boardList
+    // 保留内置榜单（25 个），再用 iOS 的 ToplistInfoServer.GetAll 补充新增榜单，只增不减
+    let list = boardList
+    try {
+      const payload = {
+        comm: { ct: 20, cv: 1859 },
+        req: { module: 'musicToplist.ToplistInfoServer', method: 'GetAll', param: {} },
+      }
+      const { body } = await httpFetch('https://u.y.qq.com/cgi-bin/musicu.fcg?data=' + encodeURIComponent(JSON.stringify(payload)), {
+        headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://y.qq.com/' },
+        timeout: 6000,
+      }).promise
+      const groups = body?.req?.data?.group || []
+      const seen = new Set(list.map(b => b.bangid))
+      const extra = []
+      for (const g of groups) {
+        for (const t of (g?.toplist || [])) {
+          const id = String(t?.topId || '')
+          if (!id || id === '201' || seen.has(id)) continue
+          if (!t?.title) continue
+          seen.add(id)
+          extra.push({ id: 'tx__' + id, name: t.title, bangid: id })
+        }
+      }
+      if (extra.length) list = [...list, ...extra]
+    } catch (err) {
+      console.log('[tx leaderboard] GetAll failed, use built-in list:', err?.message ?? String(err))
+    }
+    this.list = list
     return {
-      list: boardList,
+      list,
       source: 'tx',
     }
   },

@@ -116,15 +116,25 @@ export default {
     return this._requestBoardsObj.promise
   },
   getData(id) {
-    const requestBoardsDetailObj = httpFetch('https://music.163.com/weapi/v3/playlist/detail', {
-      method: 'post',
-      form: weapi({
-        id,
-        n: 100000,
-        p: 1,
-      }),
+    // iOS 新接口优先：普通 GET v6/playlist/detail；失败回退旧 weapi v3/playlist/detail
+    return httpFetch(`https://music.163.com/api/v6/playlist/detail?id=${encodeURIComponent(id)}&n=100000&s=8`, {
+      timeout: 8000,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.90 Safari/537.36',
+        Referer: 'https://music.163.com/',
+        Origin: 'https://music.163.com',
+      },
+    }).promise.then(resp => {
+      if (!resp || resp.statusCode !== 200 || !resp.body || resp.body.code !== 200 || !resp.body.playlist) throw new Error('wy leaderboard plain invalid')
+      return resp
+    }).catch((err) => {
+      console.log('[wy leaderboard] plain detail failed, fallback weapi:', err?.message ?? String(err))
+      const requestBoardsDetailObj = httpFetch('https://music.163.com/weapi/v3/playlist/detail', {
+        method: 'post',
+        form: weapi({ id, n: 100000, p: 1 }),
+      })
+      return requestBoardsDetailObj.promise
     })
-    return requestBoardsDetailObj.promise
   },
 
   filterBoardsData(rawList) {
@@ -159,9 +169,34 @@ export default {
     //   list,
     //   source: 'wy',
     // }
-    this.list = topList
+    // 保留内置榜单，再用 iOS 的普通 GET /api/toplist 补充新增榜单，只增不减
+    let list = topList
+    try {
+      const { body } = await httpFetch('https://music.163.com/api/toplist', {
+        timeout: 6000,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.90 Safari/537.36',
+          Referer: 'https://music.163.com/',
+          Origin: 'https://music.163.com',
+        },
+      }).promise
+      if (body && body.code === 200 && Array.isArray(body.list)) {
+        const seen = new Set(list.map(b => b.bangid))
+        const extra = []
+        for (const b of body.list) {
+          const id = String(b?.id || '')
+          if (!id || !b?.name || seen.has(id)) continue
+          seen.add(id)
+          extra.push({ id: 'wy__' + id, name: b.name, bangid: id })
+        }
+        if (extra.length) list = [...list, ...extra]
+      }
+    } catch (err) {
+      console.log('[wy leaderboard] toplist failed, use built-in list:', err?.message ?? String(err))
+    }
+    this.list = list
     return {
-      list: topList,
+      list,
       source: 'wy',
     }
   },

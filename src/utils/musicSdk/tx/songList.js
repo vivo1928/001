@@ -1,6 +1,7 @@
 import { httpFetch } from '../../request'
 import { decodeName, formatPlayTime, sizeFormate, dateFormat, formatPlayCount } from '../../index'
 import { formatSingerName } from '../utils'
+import { signedQqSearch } from './signedSearch'
 
 export default {
   _requestObj_tags: null,
@@ -306,6 +307,14 @@ export default {
 
     id = await this.getListId(id)
 
+    // iOS 新接口优先：music.srfDissInfo.aiDissInfo.uniform_get_Dissinfo；失败回退旧 fcg_ucc_getcdinfo
+    try {
+      const fast = await this.getListDetail2(id)
+      if (fast && Array.isArray(fast.list)) return fast
+    } catch (err) {
+      console.log('[tx songList] new dissinfo failed, fallback old:', err?.message ?? String(err))
+    }
+
     const requestObj_listDetail = httpFetch(this.getListDetailUrl(id), {
       headers: {
         Origin: 'https://y.qq.com',
@@ -399,6 +408,45 @@ export default {
   },
 
   search(text, page, limit = 20, retryNum = 0) {
+    if (retryNum === 0) {
+      // iOS 新接口优先：签名 musics.fcg SearchCgiService（search_type=3）；失败回退旧 soso
+      return signedQqSearch(3, text, page, limit).then(data => {
+        const raw = data?.body?.songlist?.list || data?.body?.songlist?.songlist || []
+        if (!Array.isArray(raw) || !raw.length) throw new Error('qq playlist new empty')
+        const pick = (row, paths) => {
+          for (const path of paths) {
+            const parts = path.split('.')
+            let v = row
+            for (const part of parts) v = v?.[part]
+            if (v !== undefined && v !== null && v !== '') return v
+          }
+          return ''
+        }
+        const list = raw.map(row => {
+          const basic = row?.Playlist?.basic || row?.basic || row
+          const ts = pick(row, ['Playlist.basic.createtime', 'basic.createtime', 'createtime', 'create_time'])
+          return {
+            play_count: pick(row, ['Playlist.basic.visitnum', 'basic.visitnum', 'listennum', 'play_count']),
+            id: String(pick(row, ['Playlist.basic.tid', 'basic.tid', 'dissid', 'Playlist.basic.dissid', 'id'])),
+            author: decodeName(pick(basic, ['creator.nick', 'creator.name', 'nickname', 'author']) || pick(row, ['creator.name', 'nickname'])),
+            name: decodeName(pick(basic, ['title', 'dissname', 'name']) || pick(row, ['title', 'dissname'])),
+            time: ts ? (typeof ts === 'number' || /^\d+$/.test(String(ts)) ? dateFormat(Number(ts) * (String(ts).length <= 10 ? 1000 : 1), 'Y-M-D') : String(ts)) : '',
+            img: pick(basic, ['cover.medium_url', 'cover.default_url', 'imgurl', 'logo']) || pick(row, ['imgurl', 'logo', 'cover']),
+            total: pick(basic, ['song_cnt', 'songnum', 'song_count', 'total']) || pick(row, ['song_count', 'songnum', 'total']),
+            desc: decodeName(pick(basic, ['desc', 'introduction', 'description']) || pick(row, ['introduction', 'desc'])).replace(/<br>/g, '\n'),
+            source: 'tx',
+          }
+        }).filter(item => item.id && item.name)
+        if (!list.length) throw new Error('qq playlist new empty after parse')
+        return { list, limit, total: (data?.meta && (data.meta.sum ?? data.meta.estimate_sum)) || list.length, source: 'tx' }
+      }).catch(err => {
+        console.log('[tx songList] signed search failed, fallback old soso:', err?.message ?? String(err))
+        return this.searchLegacy(text, page, limit, retryNum)
+      })
+    }
+    return this.searchLegacy(text, page, limit, retryNum)
+  },
+  searchLegacy(text, page, limit = 20, retryNum = 0) {
     if (retryNum > 5) throw new Error('max retry')
     return httpFetch(`http://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist?page_no=${page - 1}&num_per_page=${limit}&format=json&query=${encodeURIComponent(text)}&remoteplace=txt.yqq.playlist&inCharset=utf8&outCharset=utf-8`, {
       headers: {
@@ -407,7 +455,7 @@ export default {
       },
     })
       .promise.then(({ body }) => {
-        if (body.code != 0) return this.search(text, page, limit, ++retryNum)
+        if (body.code != 0) return this.searchLegacy(text, page, limit, ++retryNum)
         // console.log(body.data.list)
         return {
           list: body.data.list.map(item => {

@@ -33,8 +33,12 @@ export default {
   },
 
   singerSearch(str, page, limit) {
-    const url = `https://msearch.kugou.com/api/v3/search/singer?version=9108&iscorrection=1&highlight=em&plat=0&keyword=${encodeURIComponent(str)}&pagesize=${limit}&page=${page}`
-    return httpFetch(url).promise.then(res => res.body)
+    // iOS 新接口优先：mobiles 主机（data 直接是数组）；失败回退旧 msearch
+    return httpFetch(`https://mobiles.kugou.com/api/v3/search/singer?keyword=${encodeURIComponent(str)}&page=${page}&pagesize=${limit}`).promise.then(res => {
+      const body = res.body
+      if (!body || (body.error_code ?? body.errcode ?? 0) !== 0 || !Array.isArray(body.data)) throw new Error('kg singer new invalid')
+      return body
+    }).catch(() => httpFetch(`https://msearch.kugou.com/api/v3/search/singer?version=9108&iscorrection=1&highlight=em&plat=0&keyword=${encodeURIComponent(str)}&pagesize=${limit}&page=${page}`).promise.then(res => res.body))
   },
 
   search(str, page = 1, limit, retryNum = 0) {

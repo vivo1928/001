@@ -1,4 +1,5 @@
 const { httpFetch } = require('../../request')
+const { signedQqSearch } = require('./signedSearch')
 
 const filterData = (rawList) => {
   return rawList.map(item => ({
@@ -53,6 +54,19 @@ const delayRetry = (str, page, limit, retryNum) => {
 
 const search = async (str, page = 1, limit = 20, retryNum = 0) => {
   if (retryNum > 2) return { list: [], allPage: 0, limit, total: 0, source: 'tx' }
+
+  // iOS 新接口优先：签名 musics.fcg；失败回退旧 musicu（下面逻辑保留）
+  if (retryNum === 0) {
+    try {
+      const data = await signedQqSearch(1, str, page, limit)
+      const rawList = data?.body?.singer?.list || data?.body?.singer_list || []
+      const list = filterData(handleResult(rawList))
+      const total = (data?.meta && (data.meta.sum ?? data.meta.estimate_sum)) || 0
+      if (list.length || page > 1) return { list, allPage: Math.ceil(total / limit), limit, total, source: 'tx' }
+    } catch (err) {
+      console.log('[tx singerSearch] signed new failed, fallback old:', err?.message ?? String(err))
+    }
+  }
 
   try {
     const res = await desktopSearch(str, page, limit)

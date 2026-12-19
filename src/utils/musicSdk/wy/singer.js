@@ -1,4 +1,5 @@
 const { eapiRequest, directRequest } = require('./utils/index')
+const { httpFetch } = require('../../request')
 
 const filterSongList = (rawList, singerid, privileges) => {
   if (!rawList || !Array.isArray(rawList)) return []
@@ -158,6 +159,39 @@ module.exports = {
   async getSingerSongList(singerid, page, limit) {
     if (!singerid) throw new Error('歌手不存在')
     const offset = (page - 1) * limit
+    // iOS 新接口优先：普通 GET /api/artist/{id} 的 hotSongs（本地按页切片）；失败回退旧 eapi
+    try {
+      const { body } = await httpFetch(`https://music.163.com/api/artist/${encodeURIComponent(singerid)}`, {
+        timeout: 8000,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.90 Safari/537.36',
+          Referer: 'https://music.163.com/',
+          Origin: 'https://music.163.com',
+        },
+      }).promise
+      if (!body || body.code !== 200 || !Array.isArray(body.hotSongs)) throw new Error('wy singer plain invalid')
+      const all = body.hotSongs
+      const pageSongs = all.slice(offset, offset + limit)
+      if (!pageSongs.length && page === 1) throw new Error('wy singer plain empty')
+      const list = filterSongList(pageSongs, singerid)
+      const singerInfo = await this.getSingerInfo(singerid).catch(() => null)
+      return {
+        source: 'wy',
+        list,
+        id: `wy__singer_${singerid}`,
+        singerid,
+        total: all.length,
+        limit,
+        allPage: Math.ceil(all.length / limit) || 1,
+        info: {
+          name: singerInfo?.info?.name || '',
+          img: singerInfo?.info?.img,
+          desc: singerInfo?.info?.desc || '',
+        },
+      }
+    } catch (err) {
+      console.log('[wy singer] plain artist failed, fallback eapi:', err?.message ?? String(err))
+    }
     const requestObj = eapiRequest('/api/v1/artist/songs', {
       id: singerid,
       offset,

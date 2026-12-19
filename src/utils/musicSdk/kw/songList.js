@@ -2,6 +2,7 @@ import { httpFetch } from '../../request'
 import { formatPlayTime, decodeName } from '../../index'
 import { formatSinger, objStr2JSON } from './util'
 import album from './album'
+import { withNewFirst } from '../fallback'
 
 export default {
   _requestObj_tags: null,
@@ -463,29 +464,33 @@ export default {
   },
 
   search(text, page, limit = 20) {
-    return httpFetch(`http://search.kuwo.cn/r.s?all=${encodeURIComponent(text)}&pn=${page - 1}&rn=${limit}&rformat=json&encoding=utf8&ver=mbox&vipver=MUSIC_8.7.7.0_BCS37&plat=pc&devid=28156413&ft=playlist&pay=0&needliveshow=0`)
-      .promise.then(({ body }) => {
-        body = objStr2JSON(body)
-        // console.log(body)
-        return {
-          list: body.abslist.map(item => {
-            return {
-              play_count: this.formatPlayCount(item.playcnt),
-              id: item.playlistid,
-              author: decodeName(item.nickname),
-              name: decodeName(item.name),
-              total: item.songnum,
-              // time: item.publish_time,
-              img: item.pic,
-              desc: decodeName(item.intro),
-              source: 'kw',
-            }
-          }),
-          limit,
-          total: parseInt(body.TOTAL),
-          source: 'kw',
-        }
-      })
+    const mapResult = (body) => {
+      if (!body || body.SHOW === '0' || !Array.isArray(body.abslist)) throw new Error('kw playlist search invalid')
+      return {
+        list: body.abslist.map(item => {
+          return {
+            play_count: this.formatPlayCount(item.playcnt),
+            id: item.playlistid,
+            author: decodeName(item.nickname),
+            name: decodeName(item.name),
+            total: item.songnum,
+            img: item.pic,
+            desc: decodeName(item.intro),
+            source: 'kw',
+          }
+        }),
+        limit,
+        total: parseInt(body.TOTAL) || 0,
+        source: 'kw',
+      }
+    }
+    // iOS 新接口优先：https + 精简参数（mobi/encoding/rformat）；失败回退旧接口
+    return withNewFirst('kw playlist search', async() => {
+      const { body } = await httpFetch(`https://search.kuwo.cn/r.s?all=${encodeURIComponent(text)}&pn=${page - 1}&rn=${limit}&mobi=1&encoding=utf8&rformat=json&ft=playlist`)
+        .promise
+      return mapResult(typeof body === 'string' ? objStr2JSON(body) : body)
+    }, () => httpFetch(`http://search.kuwo.cn/r.s?all=${encodeURIComponent(text)}&pn=${page - 1}&rn=${limit}&rformat=json&encoding=utf8&ver=mbox&vipver=MUSIC_8.7.7.0_BCS37&plat=pc&devid=28156413&ft=playlist&pay=0&needliveshow=0`)
+      .promise.then(({ body }) => mapResult(objStr2JSON(body))), r => !r.list.length)
   },
 }
 

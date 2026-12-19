@@ -35,16 +35,19 @@ export default {
   },
 
   albumSearch(str, page, limit) {
-    const url = `https://msearch.kugou.com/api/v3/search/album?version=9108&iscorrection=1&highlight=em&plat=0&keyword=${encodeURIComponent(str)}&pagesize=${limit}&page=${page}&sver=2&with_res_tag=1`
-    return httpFetch(url).promise.then(res => {
+    // iOS 新接口优先：mobiles 主机；失败回退旧 msearch
+    return httpFetch(`https://mobiles.kugou.com/api/v3/search/album?keyword=${encodeURIComponent(str)}&page=${page}&pagesize=${limit}`).promise.then(res => {
+      const body = res.body
+      if (!body || (body.error_code ?? body.errcode ?? 0) !== 0 || !body.data || !Array.isArray(body.data.info)) throw new Error('kg album new invalid')
+      return body
+    }).catch(() => httpFetch(`https://msearch.kugou.com/api/v3/search/album?version=9108&iscorrection=1&highlight=em&plat=0&keyword=${encodeURIComponent(str)}&pagesize=${limit}&page=${page}&sver=2&with_res_tag=1`).promise.then(res => {
       let body = res.body
-      // KG album search API wraps response in HTML comments
       if (typeof body === 'string') {
         body = body.replace(/<!--KG_TAG_RES_START-->/, '').replace(/<!--KG_TAG_RES_END-->/, '')
         try { body = JSON.parse(body) } catch(e) {}
       }
       return body
-    })
+    }))
   },
 
   search(str, page = 1, limit, retryNum = 0) {

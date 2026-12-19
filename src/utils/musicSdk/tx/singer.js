@@ -299,7 +299,48 @@ module.exports = {
    */
   async getSingerSongList(singerMID, page, limit) {
     if (!singerMID) throw new Error('歌手不存在')
-    const body = await fetchWithRetry({
+    // iOS 新接口优先：musichall.song_list_server.GetSingerSongList，失败回退旧 music.singerSongList
+    let body
+    let data
+    try {
+      const payload = {
+        comm: COMM,
+        req: {
+          module: 'musichall.song_list_server',
+          method: 'GetSingerSongList',
+          param: { singerMid: singerMID, begin: (page - 1) * limit, num: limit, order: 1 },
+        },
+      }
+      const { body: res } = await httpFetch(`${API_HOST}${API_PATH}?data=` + encodeURIComponent(JSON.stringify(payload)), {
+        headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://y.qq.com/', 'Content-Type': 'application/json' },
+        timeout: 8000,
+      }).promise
+      if (!res || res.code !== 0 || !res.req || res.req.code !== 0) throw new Error('new singer songs invalid')
+      data = res.req.data
+      const rawList = (data?.songList || []).map(item => item?.songInfo || item)
+      if (!rawList.length) throw new Error('new singer songs empty')
+      const list = formatSongList(rawList)
+      if (!list.length) throw new Error('new singer songs parse empty')
+      const total = data?.totalNum || data?.total || 0
+      const singerInfo = await this.getSingerInfo(singerMID).catch(() => null)
+      return {
+        source: 'tx',
+        list,
+        id: `tx__singer_${singerMID}`,
+        singerid: singerMID,
+        total,
+        limit,
+        allPage: Math.ceil(total / limit) || 1,
+        info: {
+          name: singerInfo?.info?.name || '',
+          img: singerInfo?.info?.img,
+          desc: singerInfo?.info?.desc || '',
+        },
+      }
+    } catch (err) {
+      console.log('[tx singer] new song_list_server failed, fallback old:', err?.message ?? String(err))
+    }
+    body = await fetchWithRetry({
       comm: COMM,
       req_1: {
         module: 'music.singerSongList.SingerSongList',
@@ -315,7 +356,7 @@ module.exports = {
     if (!body || !body.req_1 || body.req_1.code !== 0) {
       throw new Error('获取歌手歌曲列表失败: ' + (body?.req_1?.msg || '无数据'))
     }
-    const data = body.req_1.data
+    data = body.req_1.data
     const rawList = data?.songList || data?.list || []
     if (!rawList.length) throw new Error('获取歌手歌曲列表失败: 歌曲列表为空')
 

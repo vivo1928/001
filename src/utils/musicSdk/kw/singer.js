@@ -1,6 +1,7 @@
 import { httpFetch } from '../../request'
 import { decodeName } from '../../index'
-import { getToken, tokenRequest, wbdCrypto } from './util'
+import { getToken, tokenRequest, wbdCrypto, objStr2JSON } from './util'
+import musicSearch from './musicSearch'
 
 // 解码 HTML 实体
 const decodeHtml = (str) => String(str || '')
@@ -169,6 +170,34 @@ export default {
       source: 'kw',
       singerid,
       info,
+    }
+  },
+  /**
+   * 获取歌手歌曲列表（iOS 新接口优先：r.s?stype=artist2music；失败由上层回退按歌手名搜索）
+   */
+  async getSingerSongList(singerid, page, limit) {
+    if (!singerid) throw new Error('歌手不存在')
+    const qs = `all=&ft=music&stype=artist2music&artistid=${encodeURIComponent(singerid)}&pn=${page - 1}&rn=${limit}&mobi=1&encoding=utf8&rformat=json&client=kt&vipver=MUSIC_9.1.0&show_copyright_off=0`
+    const { body } = await httpFetch(`https://search.kuwo.cn/r.s?${qs}`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/69.0.3497.100 Safari/537.36',
+        Referer: 'https://www.kuwo.cn/',
+      },
+    }).promise
+    const data = typeof body === 'string' ? objStr2JSON(body) : body
+    if (!data || data.SHOW === '0' || !Array.isArray(data.abslist)) throw new Error('获取歌手歌曲列表失败')
+    const list = musicSearch.handleResult(data.abslist)
+    if (!list.length) throw new Error('获取歌手歌曲列表为空')
+    const total = parseInt(data.TOTAL) || list.length
+    return {
+      source: 'kw',
+      list,
+      id: `kw__singer_${singerid}`,
+      singerid,
+      total,
+      limit,
+      allPage: Math.ceil(total / limit) || 1,
+      info: {},
     }
   },
   async getSingerAlbumList(singerid, page, limit) {

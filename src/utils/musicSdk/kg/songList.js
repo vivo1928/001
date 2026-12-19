@@ -13,6 +13,12 @@ const handleSignature = (id, page, limit) => new Promise((resolve, reject) => {
   })
 })
 
+const KG_SPECIAL_HEADERS = {
+  Host: 'www2.kugou.kugou.com',
+  Referer: 'https://www.kugou.com/',
+  'User-Agent': 'Mozilla/5.0',
+}
+
 export default {
   _requestObj_tags: null,
   _requestObj_listInfo: null,
@@ -116,7 +122,7 @@ export default {
   async getListDetailBySpecialId(id, page, tryNum = 0) {
     if (tryNum > 2) throw new Error('try max num')
 
-    const { body } = await httpFetch(this.getSongListDetailUrl(id)).promise
+    const { body } = await httpFetch(this.getSongListDetailUrl(id), { headers: KG_SPECIAL_HEADERS }).promise
     let listData = body.match(this.regExps.listData)
     let listInfo = body.match(this.regExps.listInfo)
     if (!listData) return this.getListDetailBySpecialId(id, page, ++tryNum)
@@ -168,15 +174,15 @@ export default {
   },
   getInfoUrl(tagId) {
     return tagId
-      ? `http://www2.kugou.kugou.com/yueku/v9/special/getSpecial?is_smarty=1&cdn=cdn&t=5&c=${tagId}`
-      : 'http://www2.kugou.kugou.com/yueku/v9/special/getSpecial?is_smarty=1&'
+      ? `https://www2.kugou.com/yueku/v9/special/getSpecial?is_smarty=1&cdn=cdn&t=5&c=${tagId}`
+      : 'https://www2.kugou.com/yueku/v9/special/getSpecial?is_smarty=1&'
   },
   getSongListUrl(sortId, tagId, page) {
     if (tagId == null) tagId = ''
-    return `http://www2.kugou.kugou.com/yueku/v9/special/getSpecial?is_ajax=1&cdn=cdn&t=${sortId}&c=${tagId}&p=${page}`
+    return `https://www2.kugou.com/yueku/v9/special/getSpecial?is_ajax=1&cdn=cdn&t=${sortId}&c=${tagId}&p=${page}`
   },
   getSongListDetailUrl(id) {
-    return `http://www2.kugou.kugou.com/yueku/v9/special/single/${id}-5-9999.html`
+    return `https://www2.kugou.com/yueku/v9/special/single/${id}-5-9999.html`
   },
 
   filterInfoHotTag(rawData) {
@@ -214,6 +220,7 @@ export default {
     if (tryNum > 2) return Promise.reject(new Error('try max num'))
     this._requestObj_list = httpFetch(
       this.getSongListUrl(sortId, tagId, page),
+      { headers: KG_SPECIAL_HEADERS },
     )
     return this._requestObj_list.promise.then(({ body }) => {
       if (!body || body.status !== 1) return this.getSongList(sortId, tagId, page, ++tryNum)
@@ -927,7 +934,7 @@ export default {
   getListInfo(tagId, tryNum = 0) {
     if (this._requestObj_listInfo) this._requestObj_listInfo.cancelHttp()
     if (tryNum > 2) return Promise.reject(new Error('try max num'))
-    this._requestObj_listInfo = httpFetch(this.getInfoUrl(tagId))
+    this._requestObj_listInfo = httpFetch(this.getInfoUrl(tagId), { headers: KG_SPECIAL_HEADERS })
     return this._requestObj_listInfo.promise.then(({ body }) => {
       if (body.status !== 1) return this.getListInfo(tagId, ++tryNum)
       return {
@@ -965,7 +972,7 @@ export default {
   getTags(tryNum = 0) {
     if (this._requestObj_tags) this._requestObj_tags.cancelHttp()
     if (tryNum > 2) return Promise.reject(new Error('try max num'))
-    this._requestObj_tags = httpFetch(this.getInfoUrl())
+    this._requestObj_tags = httpFetch(this.getInfoUrl(), { headers: KG_SPECIAL_HEADERS })
     return this._requestObj_tags.promise.then(({ body }) => {
       if (body.status !== 1) return this.getTags(++tryNum)
       return {
@@ -985,32 +992,33 @@ export default {
   },
 
   search(text, page, limit = 20) {
-    // http://msearchretry.kugou.com/api/v3/search/special?version=9209&keyword=%E5%91%A8%E6%9D%B0%E4%BC%A6&pagesize=20&filter=0&page=1&sver=2&with_res_tag=0
-    // return httpFetch(`http://ioscdn.kugou.com/api/v3/search/special?keyword=${encodeURIComponent(text)}&page=${page}&pagesize=${limit}&showtype=10&plat=2&version=7910&correct=1&sver=5`)
-    return httpFetch(`http://msearchretry.kugou.com/api/v3/search/special?keyword=${encodeURIComponent(text)}&page=${page}&pagesize=${limit}&showtype=10&filter=0&version=7910&sver=2`)
-      .promise.then(({ body }) => {
-        if (body.errcode != 0) throw new Error('filed')
-        // console.log(body.data.info)
-        return {
-          list: body.data.info.map(item => {
-            return {
-              play_count: formatPlayCount(item.playcount),
-              id: 'id_' + item.specialid,
-              author: item.nickname,
-              name: item.specialname,
-              time: dateFormat(item.publishtime, 'Y-M-D'),
-              img: item.imgurl,
-              grade: item.grade,
-              desc: item.intro,
-              total: item.songcount,
-              source: 'kg',
-            }
-          }),
-          limit,
-          total: body.data.total,
-          source: 'kg',
-        }
-      })
+    const mapResult = (body) => {
+      if (!body || body.errcode != 0 || !body.data || !Array.isArray(body.data.info)) throw new Error('kg playlist search invalid')
+      return {
+        list: body.data.info.map(item => {
+          return {
+            play_count: formatPlayCount(item.playcount),
+            id: 'id_' + item.specialid,
+            author: item.nickname,
+            name: item.specialname,
+            time: dateFormat(item.publishtime, 'Y-M-D'),
+            img: item.imgurl,
+            grade: item.grade,
+            desc: item.intro,
+            total: item.songcount,
+            source: 'kg',
+          }
+        }),
+        limit,
+        total: body.data.total,
+        source: 'kg',
+      }
+    }
+    // iOS 新接口优先：https mobiles special 搜索；失败回退旧 msearchretry
+    return httpFetch(`https://mobiles.kugou.com/api/v3/search/special?keyword=${encodeURIComponent(text)}&page=${page}&pagesize=${limit}`)
+      .promise.then(({ body }) => mapResult(body))
+      .catch(() => httpFetch(`http://msearchretry.kugou.com/api/v3/search/special?keyword=${encodeURIComponent(text)}&page=${page}&pagesize=${limit}&showtype=10&filter=0&version=7910&sver=2`)
+        .promise.then(({ body }) => mapResult(body)))
   },
 }
 

@@ -1,11 +1,12 @@
 const { fetchJson } = require('./http')
+const { signedQqSearch } = require('./signedSearch')
 const { formatSingerName } = require('../utils')
 
 const filterData = (rawList) => {
   return rawList.map(item => ({
     id: item.albumMID || item.album_mid || item.mid,
     name: item.albumName || item.album_name || item.name,
-    singer: formatSingerName(item.singer_list || item.singers || item.singer || [], 'name'),
+    singer: formatSingerName(item.singer_list || item.singers || item.singer || [], 'name') || item.singerName || '',
     img: (item.albumMID || item.album_mid) ? `https://y.gtimg.cn/music/photo_new/T002R300x300M000${item.albumMID || item.album_mid}.jpg` : (item.albumPic || ''),
     source: 'tx',
     song_count: item.song_count || item.total || 0,
@@ -141,6 +142,13 @@ const parseLite = (body, page, limit) => {
 const search = async (str, page = 1, limit = 20) => {
   const empty = { list: [], allPage: page, limit, total: 0, source: 'tx' }
   const attempts = [
+    // iOS 新接口优先：签名 musics.fcg（失败自动回退下面旧接口）
+    () => signedQqSearch(2, str, page, limit).then(data => {
+      const raw = data?.body?.album?.list || data?.body?.album_list || []
+      const list = filterData(handleResult(raw))
+      const total = (data?.meta && (data.meta.sum ?? data.meta.estimate_sum)) || 0
+      return { list, allPage: Math.ceil(total / limit), limit, total, source: 'tx' }
+    }),
     () => desktopSearch(str, page, limit, 'https://u.y.qq.com/cgi-bin/musicu.fcg').then(res => parseResponse(res.body, limit)),
     () => liteSearch(str, page, limit, 'https://u.y.qq.com/cgi-bin/musicu.fcg').then(res => parseLite(res.body, page, limit)),
     () => desktopSearch(str, page, limit, 'https://u6.y.qq.com/cgi-bin/musicu.fcg').then(res => parseResponse(res.body, limit)),

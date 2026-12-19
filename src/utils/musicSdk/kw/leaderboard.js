@@ -190,9 +190,35 @@ export default {
     //   list,
     //   source: 'kw',
     // }
-    this.list = boardList
+    // 保留内置全量榜单（42 个），再用 iOS 的 wapi bang/list 树补充新增榜单，只增不减
+    let list = boardList
+    try {
+      const { body } = await httpFetch('https://wapi.kuwo.cn/api/pc/bang/list', {
+        headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.kuwo.cn/' },
+        timeout: 6000,
+      }).promise
+      const leaves = []
+      const walk = (node) => {
+        if (!node || typeof node !== 'object') return
+        if (['1', '2'].includes(String(node.source)) && node.sourceid) leaves.push(node)
+        if (Array.isArray(node.child)) node.child.forEach(walk)
+      }
+      walk(body)
+      const seen = new Set(list.map(b => b.bangid))
+      const extra = []
+      for (const b of leaves) {
+        const bangid = String(b.sourceid)
+        if (seen.has(bangid) || !b.name) continue
+        seen.add(bangid)
+        extra.push({ id: 'kw__' + bangid, name: b.name, bangid })
+      }
+      if (extra.length) list = [...list, ...extra]
+    } catch (err) {
+      console.log('[kw leaderboard] wapi bang/list failed, use built-in list:', err?.message ?? String(err))
+    }
+    this.list = list
     return {
-      list: boardList,
+      list,
       source: 'kw',
     }
   },

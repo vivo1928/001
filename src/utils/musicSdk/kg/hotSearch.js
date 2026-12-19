@@ -1,5 +1,6 @@
 import { httpFetch } from '../../request'
 import { decodeName } from '../../index'
+import { withNewFirst } from '../fallback'
 
 export default {
   _requestObj: null,
@@ -7,22 +8,38 @@ export default {
     if (this._requestObj) this._requestObj.cancelHttp()
     if (retryNum > 2) return Promise.reject(new Error('try max num'))
 
-    const _requestObj = httpFetch('http://gateway.kugou.com/api/v3/search/hot_tab?signature=ee44edb9d7155821412d220bcaf509dd&appid=1005&clientver=10026&plat=0', {
-      method: 'get',
-      cache: null,
-      headers: {
-        dfid: '1ssiv93oVqMp27cirf2CvoF1',
-        mid: '156798703528610303473757548878786007104',
-        clienttime: 1584257267,
-        'x-router': 'msearch.kugou.com',
-        'user-agent': 'Android9-AndroidPhone-10020-130-0-searchrecommendprotocol-wifi',
-        'kg-rc': 1,
-      },
-    })
-    const { body, statusCode } = await _requestObj.promise
-    if (statusCode != 200 || body.errcode !== 0) throw new Error('获取热搜词失败')
-    // console.log(body, statusCode)
-    return { source: 'kg', list: this.filterList(body.data.list) }
+    // iOS 新接口优先：https msearch hot_tab；失败回退旧 gateway 接口
+    return withNewFirst('kg hotword', async() => {
+      const mid = 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16))
+      const { body, statusCode } = await httpFetch('https://msearch.kugou.com/api/v3/search/hot_tab?signature=ee44edb9d7155821412d220bcaf509dd&appid=1005&clientver=10026&plat=0', {
+        method: 'get',
+        cache: null,
+        headers: {
+          mid,
+          dfid: '-',
+          clienttime: String(Math.floor(Date.now() / 1000)),
+          'user-agent': 'Mozilla/5.0',
+        },
+      }).promise
+      if (statusCode != 200 || !body || body.errcode !== 0 || !body.data || !Array.isArray(body.data.list)) throw new Error('kg hotword new invalid')
+      return { source: 'kg', list: this.filterList(body.data.list) }
+    }, async() => {
+      const _requestObj = httpFetch('http://gateway.kugou.com/api/v3/search/hot_tab?signature=ee44edb9d7155821412d220bcaf509dd&appid=1005&clientver=10026&plat=0', {
+        method: 'get',
+        cache: null,
+        headers: {
+          dfid: '1ssiv93oVqMp27cirf2CvoF1',
+          mid: '156798703528610303473757548878786007104',
+          clienttime: 1584257267,
+          'x-router': 'msearch.kugou.com',
+          'user-agent': 'Android9-AndroidPhone-10020-130-0-searchrecommendprotocol-wifi',
+          'kg-rc': 1,
+        },
+      })
+      const { body, statusCode } = await _requestObj.promise
+      if (statusCode != 200 || body.errcode !== 0) throw new Error('获取热搜词失败')
+      return { source: 'kg', list: this.filterList(body.data.list) }
+    }, r => !r.list.length)
   },
   filterList(rawList) {
     const list = []

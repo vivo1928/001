@@ -108,12 +108,26 @@ export default {
   },
   async getSingerSongList(singerid, page, limit) {
     try {
-      const list = await createHttpFetch(`https://app.c.nf.migu.cn/MIGUM2.0/v1.0/content/querySingerSong?singerId=${singerid}&pageNo=${page}&pageSize=${limit}`, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36',
-        },
-      })
-      if (!list || !list.songList) return Promise.reject(new Error('Get singer song list error.'))
+      // iOS 新接口优先：singer_songs.do（返回顶层 songlist/songNum）；失败回退旧 querySingerSong
+      let list
+      try {
+        const body = await createHttpFetch(`https://app.c.nf.migu.cn/MIGUM2.0/v1.0/content/singer_songs.do?singerId=${encodeURIComponent(singerid)}&pageNo=${page}&pageSize=${limit}&resourceType=2`, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36',
+          },
+        })
+        if (!body || body.code !== '000000' || !Array.isArray(body.songlist)) throw new Error('mg singer_songs invalid')
+        list = { songList: body.songlist, totalCount: body.songNum || 0 }
+        if (!list.songList.length && page === 1) throw new Error('mg singer_songs empty')
+      } catch (newErr) {
+        console.log('[mg singer] singer_songs failed, fallback querySingerSong:', newErr?.message ?? String(newErr))
+        list = await createHttpFetch(`https://app.c.nf.migu.cn/MIGUM2.0/v1.0/content/querySingerSong?singerId=${singerid}&pageNo=${page}&pageSize=${limit}`, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36',
+          },
+        })
+        if (!list || !list.songList) return Promise.reject(new Error('Get singer song list error.'))
+      }
 
       const songList = filterMusicInfoList(list.songList).map(item => {
         // 补齐完整分级音质（flac24bit/flac/320k/128k/hires/atmos/master），确保播放可从设置档向下递进

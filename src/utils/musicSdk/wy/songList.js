@@ -195,6 +195,30 @@ export default {
 
   // 获取列表数据
   getList(sortId, tagId, page, tryNum = 0) {
+    // iOS 新接口优先：普通 GET /api/playlist/list；失败回退旧 weapi
+    const qs = `cat=${encodeURIComponent(tagId || '全部')}&order=${encodeURIComponent(sortId || 'hot')}&limit=${this.limit_list}&offset=${this.limit_list * (page - 1)}&total=true`
+    return httpFetch('https://music.163.com/api/playlist/list?' + qs, {
+      timeout: 6000,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.90 Safari/537.36',
+        Referer: 'https://music.163.com/',
+        Origin: 'https://music.163.com',
+      },
+    }).promise.then(({ body }) => {
+      if (!body || body.code !== 200 || !Array.isArray(body.playlists)) throw new Error('wy playlist list invalid')
+      return {
+        list: this.filterList(body.playlists),
+        total: parseInt(body.total) || 0,
+        page,
+        limit: this.limit_list,
+        source: 'wy',
+      }
+    }).catch((err) => {
+      console.log('[wy songList] plain list failed, fallback weapi:', err?.message ?? String(err))
+      return this.getListOld(sortId, tagId, page, tryNum)
+    })
+  },
+  getListOld(sortId, tagId, page, tryNum = 0) {
     if (tryNum > 2) return Promise.reject(new Error('try max num'))
     if (this._requestObj_list) this._requestObj_list.cancelHttp()
     this._requestObj_list = httpFetch('https://music.163.com/weapi/playlist/list', {
@@ -209,7 +233,7 @@ export default {
     })
     return this._requestObj_list.promise.then(({ body }) => {
       // console.log(body)
-      if (body.code !== this.successCode) return this.getList(sortId, tagId, page, ++tryNum)
+      if (body.code !== this.successCode) return this.getListOld(sortId, tagId, page, ++tryNum)
       return {
         list: this.filterList(body.playlists),
         total: parseInt(body.total),
@@ -305,23 +329,38 @@ export default {
   },
 
   search(text, page, limit = 20) {
-    return eapiRequest('/api/cloudsearch/pc', {
-      s: text,
-      type: 1000, // 1: 单曲, 10: 专辑, 100: 歌手, 1000: 歌单, 1002: 用户, 1004: MV, 1006: 歌词, 1009: 电台, 1014: 视频
-      limit,
-      total: page == 1,
-      offset: limit * (page - 1),
+    const parse = (body) => {
+      if (!body || body.code != this.successCode || !body.result) throw new Error('wy playlist search invalid')
+      return {
+        list: this.filterList(body.result.playlists || []),
+        limit,
+        total: body.result.playlistCount || 0,
+        source: 'wy',
+      }
+    }
+    // iOS 新接口优先：普通 GET cloudsearch/pc；失败回退 eapi
+    const qs = `s=${encodeURIComponent(text)}&type=1000&limit=${limit}&total=${page == 1}&offset=${limit * (page - 1)}`
+    return httpFetch('https://music.163.com/api/cloudsearch/pc?' + qs, {
+      timeout: 6000,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.90 Safari/537.36',
+        Referer: 'https://music.163.com/',
+        Origin: 'https://music.163.com',
+      },
+    }).promise.then(({ body }) => {
+      const r = parse(body)
+      if (!r.list.length && page == 1) throw new Error('wy playlist plain empty')
+      return r
+    }).catch((err) => {
+      console.log('[wy songList search] plain GET failed, fallback eapi:', err?.message ?? String(err))
+      return eapiRequest('/api/cloudsearch/pc', {
+        s: text,
+        type: 1000,
+        limit,
+        total: page == 1,
+        offset: limit * (page - 1),
+      }).promise.then(({ body }) => parse(body))
     })
-      .promise.then(({ body }) => {
-        if (body.code != this.successCode) throw new Error('filed')
-        // console.log(body)
-        return {
-          list: this.filterList(body.result.playlists),
-          limit,
-          total: body.result.playlistCount,
-          source: 'wy',
-        }
-      })
   },
 }
 
