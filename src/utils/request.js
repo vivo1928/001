@@ -186,13 +186,13 @@ const fetchData = (url, { timeout = 15000, ...options }) => {
 
   return {
     request: handleRequestData(url, options).then(options => {
+      const isHead = String(options.method || '').toLowerCase() === 'head'
       return global.fetch(url, {
         ...options,
         signal: controller.signal,
       }).then(resp => {
         meta.status = resp.status
         // 检查 Content-Length，提前拒绝大响应，避免 OOM
-        const isHead = String(options.method || '').toLowerCase() === 'head'
         const contentLength = resp.headers?.get?.('content-length') || resp.headers?.map?.['content-length']
         if (!isHead && contentLength && parseInt(contentLength) > MAX_RESPONSE_SIZE) {
           throw new Error(`Response too large: ${(parseInt(contentLength) / 1024 / 1024).toFixed(1)}MB`)

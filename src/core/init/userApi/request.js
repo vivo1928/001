@@ -89,13 +89,13 @@ export const fetchData = (url, { timeout = 13_000, ...options }) => {
 
   return {
     request: handleRequestData(options).then(options => {
+      const isHead = String(options.method || '').toLowerCase() === 'head'
       return global.fetch(url, {
         ...options,
         signal: controller.signal,
       }).then(resp => {
         // 检查 Content-Length，提前拒绝大响应，避免 OOM
         // HEAD 响应没有正文，不能按 Content-Length 误判（脚本常用 HEAD 探测音频链接）
-        const isHead = String(options.method || '').toLowerCase() === 'head'
         const contentLength = resp.headers?.get?.('content-length') || resp.headers?.map?.['content-length']
         if (!isHead && contentLength && parseInt(contentLength) > MAX_RESPONSE_SIZE) {
           throw new Error(`Response too large: ${(parseInt(contentLength) / 1024 / 1024).toFixed(1)}MB`)

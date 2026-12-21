@@ -141,3 +141,11 @@
   4. 设置快速滚动：设置页 FlatList 一次挂载全部分组（windowSize 11 / initialNumToRender 10），避免滚动中反复挂载大分组
 - 日志证据：`crash Native ... TransitionAnimatorCreator.reparent` @20:35:26；`perf:listRenderer recycler:false→true` 与 Header 重挂载对应
 - 未完全解决/待复测：咪咕搜索仍约 0.3–0.9s（v3 searchAll 110KB 响应）；读屏下歌曲列表快速滚动仍有卡顿的话需进一步 profile（可能需减少行渲染/朗读负载）
+
+## 播放失败根因（2026-12-21，用户测试 697/自定义源「星海音乐源 v3.2.23」）
+- 日志现象：同一首歌反复 `None of the available extractors`；失败 URL 多为缓存命中 `https://lx-cache-hit.invalid/<id>`，或真实 URL（播放器带上了 Range 头）；`userapi:fetch fail ... Response too large: 11.0MB`（脚本 HEAD 探测被 10MB 上限误拒）；清缓存后恢复、过一会预取后又坏。
+- 根因链：
+  1. 脚本用 `HEAD` 探测音频 URL；HEAD 带 Content-Length 11MB，被 app 的响应大小限制误拒（HEAD 无正文）；
+  2. 脚本改用 `GET Range: bytes=0-0` 探测（206，1 字节）；app `recordUserApiHeaders` 按 host 记录请求头，连 `Range` 一起存下；
+  3. smartCache 预取与播放器 `getPlayHeaders` 复用记录头，把 `Range: bytes=0-0` 带给预取 → 只下载 1 字节写入缓存；native `isCached` 把它当完整缓存（缓存命中返回伪 URL）→ ExoPlayer 读 1 字节，报 `None of the available extractors`；清缓存后预取又把坏数据写回。
+- 修复（698，versionCode 105）：userApiHeaders 过滤 Range/Content-Length/Content-Type/Accept-Encoding 等，跳过 HEAD 记录、同域安全头合并；userApi 与通用请求层 HEAD 不受大小限制；native isCached 要求已知总长 >=4KB 且完整覆盖，预取 <4KB 判失败并清理 key（自愈旧坏缓存）；新增 tests/user-api-headers.test.js（测试 94 过）。
