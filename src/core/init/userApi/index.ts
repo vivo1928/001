@@ -21,7 +21,7 @@ export default async(setting: LX.AppSetting) => {
   }
   const sendScriptRequest = (requestKey: string, url: string, options: RequestParams['options']) => {
     userApiLog('fetch', { method: options.method, url, headers: options.headers, binary: options.binary })
-    recordUserApiHeaders(url, options.headers)
+    recordUserApiHeaders(url, options.headers, options.method)
     let req = fetchData(url, options)
     req.request.then(response => {
       userApiLog('fetch ok', { url, status: response.statusCode, len: typeof response.body === 'string' ? response.body.length : -1 })

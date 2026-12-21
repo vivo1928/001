@@ -131,3 +131,13 @@
   - 排行榜：QQ/酷我/网易在原有内置全量榜单上合并新接口补充（只增不减：QQ 32、酷我 54、网易 68）；酷狗改 https 正式主机；网易榜单曲目用普通 GET `v6/playlist/detail`（旧 weapi 兜底）
 - 未改（仍走原实现，旧接口本来可用）：网易歌曲搜索、网易歌单详情/标签、网易专辑详情、酷狗歌手歌曲、酷狗歌单详情、酷我/咪咕专辑详情；统一四类缓存/聚合 hasMore/重复页保护/网络重试未加
 - 实测日志：`perf:boards {"source":"tx","count":32}`；搜索页热词来自酷狗新接口。手机安装器显示 1.9.4→1.9.4 更新成功，App 启动 `session app v1.9.4`，已停在搜索页待用户人工复测。
+
+## 最新装机：697（v1.9.4，versionCode 104，2026-12-19 21:25）
+- 包：`/sdcard/Download/DSH-Go/lxmusic-697.apk`，平板 `/sdcard/音乐下载/LXMusic-1.9.4-697.apk`；远端 commit `ebbd11b`（本地同树 `ed698f8`）
+- 修复用户 696 实测问题：
+  1. 读屏打开歌单详情原生崩溃（RNN `TransitionAnimatorCreator.reparent` NPE）：移除歌单详情/播放详情的 sharedElement+element 过渡动画（仅保留默认转场）
+  2. 歌单详情标题/介绍/播放量显示后消失：`Header` 重挂载时用入口信息+已存详情初始化并兜底；播放量不再依赖一次性 appear 动画门控；`MusicList` 使用接口返回 `info` 并刷新时更新头部；store `info` 不再被空值覆盖
+  3. 搜索页签切换/加载卡顿：搜索页四个列表常驻挂载只切显隐（`display:none` + no-hide-descendants），缓存命中时不再先清空列表，减少重建与 FlatList↔RecyclerListView 抖动
+  4. 设置快速滚动：设置页 FlatList 一次挂载全部分组（windowSize 11 / initialNumToRender 10），避免滚动中反复挂载大分组
+- 日志证据：`crash Native ... TransitionAnimatorCreator.reparent` @20:35:26；`perf:listRenderer recycler:false→true` 与 Header 重挂载对应
+- 未完全解决/待复测：咪咕搜索仍约 0.3–0.9s（v3 searchAll 110KB 响应）；读屏下歌曲列表快速滚动仍有卡顿的话需进一步 profile（可能需减少行渲染/朗读负载）

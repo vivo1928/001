@@ -405,6 +405,47 @@ const rootPath = path.join(__dirname, './')
     console.error('Patch LocalPlayback.java isCached failed:', err.message)
   }
 
+  // ===== 缓存完整性加强（第二次校正）=====
+  // 除了要求完整区间覆盖外，已知总长时还要求总长 >= 4KB；
+  // 未知总长的分块传输不再直接当"已缓存"（缓存命中会走伪 URL，无法回退联网补缺口）。
+  // 这样可以避免脚本探测头污染导致的 1 字节"完整缓存"让播放器反复解析失败。
+  const isCachedStrict = `    public void isCached(String url, Promise promise) {
+        if (cache == null) {
+          promise.resolve(false);
+          return;
+        }
+        final long MIN_VALID_CACHE_BYTES = 4096L;
+        long contentLength = ContentMetadata.getContentLength(cache.getContentMetadata(url));
+        if (contentLength == C.LENGTH_UNSET || contentLength < MIN_VALID_CACHE_BYTES) {
+          promise.resolve(false);
+          return;
+        }
+        promise.resolve(cache.isCached(url, 0, contentLength));
+    }`
+  try {
+    let file = (await fs.promises.readFile(localPlaybackPath)).toString()
+    if (file.includes('MIN_VALID_CACHE_BYTES')) {
+      console.log('  LocalPlayback.java isCached strict already patched')
+    } else {
+      if (!file.includes('import androidx.media3.datasource.cache.ContentMetadata;')) {
+        if (file.includes('import androidx.media3.datasource.cache.CacheSpan;')) {
+          file = file.replace('import androidx.media3.datasource.cache.CacheSpan;',
+            'import androidx.media3.datasource.cache.CacheSpan;\nimport androidx.media3.datasource.cache.ContentMetadata;')
+        }
+      }
+      const re = /    public void isCached\(String url, Promise promise\) \{[\s\S]*?\n    \}/
+      if (re.test(file)) {
+        file = file.replace(re, isCachedStrict)
+        await fs.promises.writeFile(localPlaybackPath, file)
+        console.log('LocalPlayback.java isCached strict patch: OK')
+      } else {
+        console.warn('  WARNING: LocalPlayback.java isCached strict pattern not found')
+      }
+    }
+  } catch (err) {
+    console.error('Patch LocalPlayback.java isCached strict failed:', err.message)
+  }
+
   // ===== 智能预缓存（prefetchToCache / cancelPrefetch）=====
   // 后台补全歌曲缺失片段写入 SimpleCache：CacheDataSource 读到 EOF 期间，
   // 已缓存段直接读盘不联网，仅缺口走上游下载，天然"跳过已下载部分"。
@@ -450,10 +491,21 @@ const rootPath = path.join(__dirname, './')
                 try {
                     ds.open(new androidx.media3.datasource.DataSpec(android.net.Uri.parse(url)));
                     byte[] buffer = new byte[64 * 1024];
+                    long totalRead = 0;
                     while (token > lxPrefetchCancelledSeq) {
-                        if (ds.read(buffer, 0, buffer.length) == androidx.media3.common.C.RESULT_END_OF_INPUT) break;
+                        int read = ds.read(buffer, 0, buffer.length);
+                        if (read == androidx.media3.common.C.RESULT_END_OF_INPUT) break;
+                        totalRead += read;
                     }
-                    promise.resolve(token > lxPrefetchCancelledSeq);
+                    if (token <= lxPrefetchCancelledSeq) {
+                        promise.resolve(false);
+                    } else if (totalRead < 4096) {
+                        // 防御：脚本探测可能带 Range 头等导致只拿到极少字节，不能当完整缓存
+                        try { cache.removeResource(key); } catch (Exception ignored) {}
+                        promise.resolve(false);
+                    } else {
+                        promise.resolve(true);
+                    }
                 } catch (Exception e) {
                     promise.resolve(false);
                 } finally {
