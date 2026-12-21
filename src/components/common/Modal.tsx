@@ -57,6 +57,7 @@ export default forwardRef<ModalType, ModalProps>(({
 }: ModalProps, ref) => {
   const [visible, setVisible] = useState(false)
   const [accessibilityHidden, setAccessibilityHidden] = useState(false)
+  const [presentKey, setPresentKey] = useState(0)
   // const { window: windowSize } = useWindowSize()
   const statusBarHeight = useStatusbarHeight()
   const handleRequestClose = () => {
@@ -74,7 +75,12 @@ export default forwardRef<ModalType, ModalProps>(({
 
   useImperativeHandle(ref, () => ({
     setVisible(_visible) {
-      if (visible == _visible) return
+      if (visible == _visible) {
+        // 状态已是 visible=true 但原生窗口被系统吞掉/不可见时，强制重新挂载一次 Modal 重新 present；
+        // 否则后续点击会被这个状态判断短路，只能杀后台恢复。
+        if (_visible) setPresentKey(key => key + 1)
+        return
+      }
       setVisible(_visible)
       if (!_visible) onHide()
     },
@@ -87,6 +93,7 @@ export default forwardRef<ModalType, ModalProps>(({
 
   return (
     <Modal
+      key={presentKey}
       animationType="fade"
       transparent={true}
       hardwareAccelerated={true}

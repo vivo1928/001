@@ -149,3 +149,9 @@
   2. 脚本改用 `GET Range: bytes=0-0` 探测（206，1 字节）；app `recordUserApiHeaders` 按 host 记录请求头，连 `Range` 一起存下；
   3. smartCache 预取与播放器 `getPlayHeaders` 复用记录头，把 `Range: bytes=0-0` 带给预取 → 只下载 1 字节写入缓存；native `isCached` 把它当完整缓存（缓存命中返回伪 URL）→ ExoPlayer 读 1 字节，报 `None of the available extractors`；清缓存后预取又把坏数据写回。
 - 修复（698，versionCode 105）：userApiHeaders 过滤 Range/Content-Length/Content-Type/Accept-Encoding 等，跳过 HEAD 记录、同域安全头合并；userApi 与通用请求层 HEAD 不受大小限制；native isCached 要求已知总长 >=4KB 且完整覆盖，预取 <4KB 判失败并清理 key（自愈旧坏缓存）；新增 tests/user-api-headers.test.js（测试 94 过）。
+
+## 702（v1.9.4，versionCode 107，2026-12-21）修复自定义源管理偶发点不动
+- 现象：设置页点“自定义源管理”有时完全无响应，杀后台重进才恢复；用户实测也复现。
+- 根因：`UserApiEditModal` 旧实现先 `setVisible(true)` 条件挂载 `<Dialog>`，再在下一帧 `requestAnimationFrame` 调 `dialogRef.current?.setVisible(true)`；设置页转场/抽屉未完全收起时 Android 原生 Modal 偶发被吞，但 `Modal` 内部 `visible` 已变 true。之后每次点击都走 `if (visible == _visible) return`，弹窗永远不再 present，只能杀进程恢复。
+- 修复：`UserApiEditModal` 的 `<Dialog>` 改为常驻挂载，`show()` 直接 `setVisible(true)`，去掉条件挂载 + rAF 竞态；`Modal.setVisible` 在“已经 visible=true 但再次要求显示”时用 `presentKey` 强制重挂载原生 `<Modal>` 重新 present，作为被系统吞掉后的自愈兜底。
+- 验证：`npm run test:search` 94 项通过；构建后手机复测设置页“自定义源管理”连续点开/关闭、杀后台前后均能弹出（若需人工确认则用安装器覆盖安装）。

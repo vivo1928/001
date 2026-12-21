@@ -1,4 +1,4 @@
-import { useRef, useImperativeHandle, forwardRef, useState } from 'react'
+import { useRef, useImperativeHandle, forwardRef } from 'react'
 import Text from '@/components/common/Text'
 import { View, TouchableOpacity } from 'react-native'
 import { createStyle, openUrl } from '@/utils/tools'
@@ -65,29 +65,15 @@ export default forwardRef<UserApiEditModalType, {}>((props, ref) => {
   const dialogRef = useRef<DialogType>(null)
   // const sourceSelectorRef = useRef<SourceSelectorType>(null)
   // const inputRef = useRef<UrlInputType>(null)
-  const [visible, setVisible] = useState(false)
   const theme = useTheme()
   const t = useI18n()
 
-  const handleShow = () => {
-    dialogRef.current?.setVisible(true)
-    // requestAnimationFrame(() => {
-    // inputRef.current?.setText('')
-    // sourceSelectorRef.current?.setSource(source)
-    // setTimeout(() => {
-    //   inputRef.current?.focus()
-    // }, 300)
-    // })
-  }
   useImperativeHandle(ref, () => ({
     show() {
-      if (visible) handleShow()
-      else {
-        setVisible(true)
-        requestAnimationFrame(() => {
-          handleShow()
-        })
-      }
+      // Dialog 常驻挂载，点击只切可见状态。旧实现先 setState 挂载 Dialog，再在 rAF 里
+      // setVisible(true)；设置页转场/抽屉未收起时 Android 原生 Modal 偶发被吞，
+      // 此时 Modal 内部 visible 已是 true，后续点击会被状态判断短路，只能杀后台恢复。
+      dialogRef.current?.setVisible(true)
     },
   }))
 
@@ -100,9 +86,7 @@ export default forwardRef<UserApiEditModalType, {}>((props, ref) => {
   }
 
   return (
-    visible
-      ? (
-          <Dialog ref={dialogRef} bgHide={false}>
+    <Dialog ref={dialogRef} bgHide={false}>
             <View style={styles.content}>
               {/* <UrlInput ref={inputRef} /> */}
               <Text size={16} style={styles.title}>{t('user_api_title')}</Text>
@@ -125,8 +109,7 @@ export default forwardRef<UserApiEditModalType, {}>((props, ref) => {
               </Button>
               <ImportBtn btnStyle={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} />
             </View>
-          </Dialog>
-        ) : null
+    </Dialog>
   )
 })
 
