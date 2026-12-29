@@ -1,9 +1,10 @@
 import { memo, useRef, useState, useEffect } from 'react'
 import { View, Share } from 'react-native'
 import { getLogs, clearLogs } from '@/utils/log'
-import { applyDiagnosticLogSetting } from '@/utils/appLog'
+import { applyDiagnosticLogSetting, logSettingsSnapshot } from '@/utils/appLog'
 import { updateSetting } from '@/core/common'
 import { useSettingValue } from '@/store/setting/hook'
+import settingState from '@/store/setting/state'
 // import { gzip, ungzip } from 'pako'
 
 import SubTitle from '../../components/SubTitle'
@@ -58,6 +59,8 @@ export default memo(() => {
   const handleSetDiagnosticLog = (enable: boolean) => {
     void updateSetting({ 'common.isDiagnosticLog': enable })
     applyDiagnosticLogSetting(enable)
+    // 运行中开启诊断日志时也补一份当前设置快照，避免只能重启后才能看到
+    if (enable) logSettingsSnapshot({ ...settingState.setting, 'common.isDiagnosticLog': true })
   }
 
   const handleSetEnableSyncErrorLog = (enable: boolean) => {
@@ -123,4 +126,3 @@ const styles = createStyle({
     flexDirection: 'row',
   },
 })
-

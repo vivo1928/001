@@ -196,6 +196,23 @@ export const applyDiagnosticLogSetting = (on: boolean) => {
 }
 
 /**
+ * 启动时输出完整设置快照：按设置分组分行，避免 appLog 单对象 40 键上限截断；
+ * 复用 appLog 的 sanitize/redact，Cookie、Token 等敏感值仍会被脱敏。
+ */
+export const logSettingsSnapshot = (setting: Record<string, any>) => {
+  if (!enabled) return
+  const groups: Record<string, Record<string, any>> = {}
+  for (const key of Object.keys(setting).sort()) {
+    const group = key.includes('.') ? key.split('.')[0] : '(root)'
+    if (!groups[group]) groups[group] = {}
+    groups[group][key] = setting[key]
+  }
+  for (const group of Object.keys(groups).sort()) {
+    appLog('settings:' + group, groups[group])
+  }
+}
+
+/**
  * 临时开启诊断日志（例如崩溃时自动抓取上下文），到时自动关闭。
  */
 export const enableAppLogTemporarily = (ms = 10 * 60 * 1000) => {
@@ -216,4 +233,3 @@ export const initAppLog = async() => {
   if (!enabled) return
   await writeSessionHeader()
 }
-

@@ -13,10 +13,12 @@ const stub = {
     playMusicInfo: { musicInfo: { id: 'cur', source: 'kg' }, listId: 'list1', isTempPlay: false },
     playInfo: { playerListId: 'list1', playIndex: 0, playerPlayIndex: 0 },
     tempPlayList: [],
+    isPlay: false,
   },
   list: [],
   randomQueue: [],
   cachedKeys: new Set(),
+  verifyPrefetch: true,
   resolveImpl: async(musicInfo) => ({ url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:kg:320k:${musicInfo.id}` }),
   targetQuality: '320k',
   resolveCalls: [],
@@ -30,7 +32,11 @@ const buildModule = () => loadModule('src/core/cache/smartCache.ts', {
     AppState: { currentState: 'background', addEventListener: () => ({ remove: () => {} }) },
     NativeModules: {
       TrackPlayerModule: {
-        prefetchToCache: async(url, cacheKey) => { stub.prefetched.push({ url, cacheKey }); return true },
+        prefetchToCache: async(url, cacheKey) => {
+          stub.prefetched.push({ url, cacheKey })
+          if (stub.verifyPrefetch) stub.cachedKeys.add(cacheKey)
+          return true
+        },
         cancelPrefetch: async() => { stub.cancelled++ },
       },
     },
@@ -161,6 +167,34 @@ test('当前曲补全：已缓存跳过，未缓存补全', async() => {
   stub.playerState.playMusicInfo.musicInfo = { id: 's0', source: 'kg' }
   await mod.runCurrentFill()
   assert.deepStrictEqual(stub.prefetched.map(p => p.cacheKey), ['lx:kg:320k:s0'])
+})
+
+test('当前曲正在播放时不做整首预取，避免与边播边存争抢缓存', async() => {
+  stub.playerState.playMusicInfo.musicInfo = { id: 's0', source: 'kg' }
+  stub.playerState.isPlay = true
+  stub.prefetched = []
+  stub.cachedKeys = new Set()
+  const mod = buildModule()
+  await mod.runCurrentFill()
+  assert.deepStrictEqual(stub.prefetched, [])
+  stub.playerState.isPlay = false
+})
+
+test('预取 raw ok 但 isCached 校验失败时不当成完整缓存', async() => {
+  stub.list = makeList(2)
+  stub.playerState.playMusicInfo.musicInfo = { id: 'cur', source: 'kg' }
+  stub.playerState.playInfo.playerPlayIndex = 0
+  stub.setting['player.cacheAheadCount'] = 1
+  stub.setting['player.togglePlayMethod'] = 'listLoop'
+  stub.prefetched = []
+  stub.cachedKeys = new Set()
+  stub.verifyPrefetch = false
+  stub.resolveImpl = async(musicInfo) => ({ url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:kg:320k:${musicInfo.id}` })
+  const mod = buildModule()
+  await mod.runWindow()
+  // 第一次 raw ok 但未通过 isCached → 刷新链接后再试一次
+  assert.strictEqual(stub.prefetched.length, 2)
+  stub.verifyPrefetch = true
 })
 
 test('invalidatePrefetch：作废流水线并取消原生在途任务', async() => {

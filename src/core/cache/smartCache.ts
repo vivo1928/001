@@ -23,6 +23,9 @@ const prefetchModule: PrefetchNativeModule | undefined = NativeModules.TrackPlay
 const WINDOW_DEBOUNCE = 3 * 1000
 // 当前曲整首补全：播放稳定一段时间后再补，避免用户马上跳走时白下后半首。
 const STABLE_MILLIS = 15 * 1000
+// 切歌后补全刚刚离开的上一首：用户返回上一首时可直接命中整首缓存。
+// 放在窗口预取（3 秒）之前启动，保证上一首优先于后续歌曲补全。
+const PREVIOUS_FILL_DELAY = 800
 
 // 记录每首歌实际落盘的音质：预取时脚本可能降级（请求母带、实际 320k），
 // 下次窗口维护可先用这个音质做缓存判断，避免反复解析同一首
@@ -30,6 +33,9 @@ const KNOWN_CACHE_QUALITY = new Map<string, LX.Quality>()
 
 let windowTimer: number | null = null
 let stableTimer: number | null = null
+let previousTimer: number | null = null
+let previousMusicInfo: LX.Player.PlayMusicInfo['musicInfo'] | null = null
+let lastCurrentMusicInfo: LX.Player.PlayMusicInfo['musicInfo'] | null = null
 // 每次作废/重建任务都递增；进行中的流水线发现 token 变化即停止
 let runToken = 0
 
@@ -42,6 +48,11 @@ const clearStableTimer = () => {
   if (stableTimer == null) return
   BackgroundTimer.clearTimeout(stableTimer)
   stableTimer = null
+}
+const clearPreviousTimer = () => {
+  if (previousTimer == null) return
+  BackgroundTimer.clearTimeout(previousTimer)
+  previousTimer = null
 }
 
 /**
@@ -155,10 +166,17 @@ const prefetchOne = async(musicInfo: LX.Player.PlayMusicInfo['musicInfo'], token
     }
     try {
       // 复用解析该链接时同域名的请求头（UA/Referer/X-Token 等），避免 CDN 拒绝
-      const ok = await prefetchModule?.prefetchToCache(result.url, result.cacheKey, getRecordedHeaders(result.url)) ?? false
+      const rawOk = await prefetchModule?.prefetchToCache(result.url, result.cacheKey, getRecordedHeaders(result.url)) ?? false
+      // prefetchToCache 只按读到数据量判断成功，边播边预取/服务端异常时可能短读；
+      // 必须再用 isCached 的“整首连续覆盖”判定一次，避免留下 ok 但播放时又不命中的缓存。
+      let ok = rawOk
+      if (rawOk) {
+        ok = await isCached(result.cacheKey).catch(() => false)
+        if (!ok) userApiLog('smartcache prefetch incomplete', { id: onlineInfo.id, key: result.cacheKey })
+      }
       const parts = result.cacheKey.split(':')
       if (ok && parts.length > 2) KNOWN_CACHE_QUALITY.set(onlineInfo.id, parts[2] as LX.Quality)
-      userApiLog('smartcache prefetch', { id: onlineInfo.id, ok, key: result.cacheKey, quality: parts[2] })
+      userApiLog('smartcache prefetch', { id: onlineInfo.id, ok, rawOk, key: result.cacheKey, quality: parts[2] })
       return ok
     } catch (e: any) {
       userApiLog('smartcache prefetch fail', { id: onlineInfo.id, message: e?.message ?? String(e) })
@@ -207,11 +225,29 @@ export const runWindow = async() => {
 export const runCurrentFill = async() => {
   try {
     if (isBackgroundOnly() && AppState.currentState === 'active') return
+    // 当前曲正在播放时交给 ExoPlayer 边存边播，避免和原生整首预取同时写同一个缓存键
+    if (playerState.isPlay) return
     const token = runToken
     const current = playerState.playMusicInfo.musicInfo
     if (current) await prefetchOne(current, token)
   } catch (err) {
     console.log('[smartCache] runCurrentFill failed:', (err as Error)?.message)
+  }
+}
+
+/** 切歌后补全刚刚离开的上一首，返回上一首时可命中整首缓存 */
+export const runPreviousFill = async() => {
+  try {
+    // 上一首补全不受“仅后台预取后续歌曲”限制：它是返回上一首所需的单曲定向补全，
+    // 也只发生在刚刚切走的那一首上，不扩大到后续窗口。
+    const token = runToken
+    const previous = previousMusicInfo
+    const current = playerState.playMusicInfo.musicInfo
+    if (!previous || !('source' in previous) || previous.source === 'local' || previous.id === current?.id) return
+    userApiLog('smartcache previous', { id: previous.id, source: previous.source })
+    await prefetchOne(previous, token)
+  } catch (err) {
+    console.log('[smartCache] runPreviousFill failed:', (err as Error)?.message)
   }
 }
 
@@ -233,30 +269,48 @@ export const scheduleCurrentFill = () => {
   }, STABLE_MILLIS)
 }
 
+export const schedulePreviousFill = () => {
+  if (!settingState.setting['player.isSmartCache']) return
+  clearPreviousTimer()
+  previousTimer = BackgroundTimer.setTimeout(() => {
+    previousTimer = null
+    void runPreviousFill()
+  }, PREVIOUS_FILL_DELAY)
+}
+
 /** 作废进行中的流水线并取消原生在途预取（被取消的任务重启后从已缓存处续传，不重复下载） */
 export const invalidatePrefetch = () => {
   runToken++
   clearWindowTimer()
   clearStableTimer()
+  clearPreviousTimer()
   void prefetchModule?.cancelPrefetch().catch(() => {})
 }
 
 export default () => {
+  lastCurrentMusicInfo = playerState.playMusicInfo.musicInfo ?? null
   const handlePlay = () => {
     // 起播/恢复播放：重建窗口与当前曲补全任务
+    const current = playerState.playMusicInfo.musicInfo
+    if (current) lastCurrentMusicInfo = current
     scheduleWindow()
     scheduleCurrentFill()
   }
   const handleMusicToggled = () => {
-    // 切歌：作废在途任务（旧歌剩余部分不再下载），立刻按新播放位置维护窗口
+    // 切歌：记录刚离开的上一首用于补全，再作废旧流水线并维护新窗口
+    const current = playerState.playMusicInfo.musicInfo
+    if (current && lastCurrentMusicInfo && current.id !== lastCurrentMusicInfo.id) previousMusicInfo = lastCurrentMusicInfo
+    if (current) lastCurrentMusicInfo = current
     invalidatePrefetch()
     scheduleWindow()
+    schedulePreviousFill()
     scheduleCurrentFill()
   }
   const handleConfigUpdated: typeof global.state_event.configUpdated = (keys) => {
-    if (!keys.includes('player.isSmartCache') && !keys.includes('player.cacheAheadCount') && !keys.includes('player.togglePlayMethod')) return
+    if (!keys.includes('player.isSmartCache') && !keys.includes('player.cacheAheadCount') && !keys.includes('player.togglePlayMethod') && !keys.includes('player.isSmartCacheBackgroundOnly')) return
     invalidatePrefetch()
     scheduleWindow()
+    schedulePreviousFill()
     scheduleCurrentFill()
   }
 
@@ -265,6 +319,7 @@ export default () => {
     // 否则严格按用户设置的窗口继续预取
     if (state === 'active' && isBackgroundOnly()) invalidatePrefetch()
     scheduleWindow()
+    schedulePreviousFill()
     scheduleCurrentFill()
   }
 
