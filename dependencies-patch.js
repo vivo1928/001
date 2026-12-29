@@ -619,7 +619,8 @@ const rootPath = path.join(__dirname, './')
             for (String key : keys) {
                 if (key == null || key.isEmpty()) continue;
                 try {
-                    if (cache.removeResource(key)) removed++;
+                    cache.removeResource(key);
+                    removed++;
                 } catch (Exception ignored) {}
             }
         }
