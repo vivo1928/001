@@ -342,20 +342,153 @@ export const removeListMusics = async(ids: string[]): Promise<void> => {
 }
 
 
-// 缓存命名空间：app 版本 + 当前激活的自定义源 id。
-// 这样安装新 app 版本、或导入/切换自定义源后，旧音频缓存和旧播放链接立即不再命中，
-// 不会出现"更新完还先复用旧缓存、过一会儿才生效"的延迟。
+// 播放链接缓存/音质映射的命名空间：app 版本 + 当前激活的自定义源 id。
+// 音频缓存不再使用它；音频缓存只按歌曲身份、音质和歌曲缓存代次生成。
 export const getPlayCacheNamespace = () => {
   const apiSource = String(settingState.setting['common.apiSource'] || '')
   return 'v' + versionCode + '_' + encodeURIComponent(apiSource)
 }
 
-// 稳定磁盘缓存 key：ExoPlayer 默认用完整 URL 派生缓存 key，URL 刷新后就命中不了旧缓存。
-// 这里按"音源+歌曲id+音质+缓存命名空间"生成固定 key，配合原生 Track.cacheKey 实现边存边播：
-// 同一首歌同一音质、同一版本/音源永远命中同一块磁盘缓存，无论签名 URL 怎么刷新。
-// 各分段用 encodeURIComponent 转义后再用 `:` 拼接，保证分段边界无歧义、不同歌曲不会拼出相同 key。
+interface SongCacheCleanupEntry {
+  source: string
+  id: string
+  keys: string[]
+}
+interface SongCacheState {
+  generations: Record<string, number>
+  pending: SongCacheCleanupEntry[]
+  /** 清理后暂停自动预取的歌曲；只有用户真正切换到它时才解除。 */
+  suppressed: string[]
+}
+
+const SONG_CACHE_STATE_KEY = 'lx2_song_cache_state'
+let songCacheState: SongCacheState = { generations: {}, pending: [], suppressed: [] }
+let songCacheStateLoaded = false
+let songCacheStateSaveChain: Promise<void> = Promise.resolve()
+
+const getSongCacheId = (musicInfo: LX.Music.MusicInfo) => `${musicInfo.source}:${musicInfo.id}`
+export const initSongCacheState = async() => {
+  if (songCacheStateLoaded) return
+  try {
+    const saved = await getData<Partial<SongCacheState>>(SONG_CACHE_STATE_KEY)
+    if (saved && typeof saved === 'object') {
+      if (saved.generations && typeof saved.generations === 'object') {
+        const generations: Record<string, number> = {}
+        for (const [key, value] of Object.entries(saved.generations)) {
+          const n = Number(value)
+          if (Number.isFinite(n) && n >= 0) generations[key] = Math.floor(n)
+        }
+        songCacheState.generations = generations
+      }
+      if (Array.isArray(saved.pending)) {
+        songCacheState.pending = saved.pending
+          .filter(item => item && typeof item.source === 'string' && typeof item.id === 'string' && Array.isArray(item.keys))
+          .map(item => ({
+            source: item.source,
+            id: item.id,
+            keys: item.keys.filter((key: unknown) => typeof key === 'string'),
+          }))
+      }
+      if (Array.isArray(saved.suppressed)) {
+        songCacheState.suppressed = saved.suppressed.filter((key: unknown): key is string => typeof key === 'string')
+      }
+    }
+  } catch (err) {
+    console.log('[cache] load song cache state failed:', (err as Error)?.message)
+  }
+  songCacheStateLoaded = true
+}
+const persistSongCacheState = () => {
+  const snapshot: SongCacheState = {
+    generations: { ...songCacheState.generations },
+    pending: songCacheState.pending.map(item => ({ source: item.source, id: item.id, keys: [...item.keys] })),
+    suppressed: [...songCacheState.suppressed],
+  }
+  songCacheStateSaveChain = songCacheStateSaveChain
+    .then(() => saveData(SONG_CACHE_STATE_KEY, snapshot))
+    .catch((err) => {
+      console.log('[cache] save song cache state failed:', (err as Error)?.message)
+    })
+  return songCacheStateSaveChain
+}
+
+export const getSongCacheGeneration = (musicInfo: LX.Music.MusicInfo) =>
+  songCacheState.generations[getSongCacheId(musicInfo)] || 0
+
+const buildPlayCacheKey = (musicInfo: LX.Music.MusicInfo, quality: LX.Quality, generation: number) =>
+  ['lx2', encodeURIComponent(musicInfo.source), encodeURIComponent(quality), encodeURIComponent(musicInfo.id), 'g' + generation].join(':')
+
+// 音频缓存 key：只跟歌曲身份、实际音质和"本歌曲的清理代次"有关。
+// 不包含 app 版本、自定义源 id、签名 URL；升级/换源后继续命中。
+// 清理当前歌曲时只递增该歌曲代次：当前播放继续使用旧代次文件，切回来时查新代次而重新取链。
 export const getPlayCacheKey = (musicInfo: LX.Music.MusicInfo, quality: LX.Quality) =>
-  ['lx', encodeURIComponent(musicInfo.source), encodeURIComponent(quality), encodeURIComponent(musicInfo.id), encodeURIComponent(getPlayCacheNamespace())].join(':')
+  buildPlayCacheKey(musicInfo, quality, getSongCacheGeneration(musicInfo))
+
+export const rotateSongCacheGeneration = async(musicInfo: LX.Music.MusicInfo) => {
+  const cacheId = getSongCacheId(musicInfo)
+  const oldGeneration = songCacheState.generations[cacheId] || 0
+  const newGeneration = oldGeneration + 1
+  songCacheState.generations[cacheId] = newGeneration
+  // 一次性清掉该歌曲所有音质的旧代次；待切歌后再交给原生删除，避免打断当前播放。
+  const oldKeys = allQualityNames.map(q => buildPlayCacheKey(musicInfo, q, oldGeneration))
+  songCacheState.pending.push({
+    source: String(musicInfo.source),
+    id: String(musicInfo.id),
+    keys: oldKeys,
+  })
+  if (!songCacheState.suppressed.includes(cacheId)) songCacheState.suppressed.push(cacheId)
+  await persistSongCacheState()
+  return { oldGeneration, newGeneration, oldKeys }
+}
+
+export const isSongCacheSuppressed = (musicInfo: LX.Music.MusicInfo) =>
+  songCacheState.suppressed.includes(getSongCacheId(musicInfo))
+
+export const clearSongCacheSuppression = async(musicInfo: LX.Music.MusicInfo) => {
+  const cacheId = getSongCacheId(musicInfo)
+  if (!songCacheState.suppressed.includes(cacheId)) return
+  songCacheState.suppressed = songCacheState.suppressed.filter(key => key !== cacheId)
+  await persistSongCacheState()
+}
+
+export const getPendingSongCacheCleanups = (): SongCacheCleanupEntry[] =>
+  songCacheState.pending.map(item => ({ source: item.source, id: item.id, keys: [...item.keys] }))
+
+export const removePendingSongCacheCleanups = async(entries: SongCacheCleanupEntry[]) => {
+  if (!entries.length) return
+  const removeSet = new Set(entries.map(item => `${item.source}|${item.id}|${item.keys.join(',')}`))
+  songCacheState.pending = songCacheState.pending.filter(item => !removeSet.has(`${item.source}|${item.id}|${item.keys.join(',')}`))
+  await persistSongCacheState()
+}
+
+// 音质映射：请求音质 → 实际音质。按当前自定义源隔离：换源后可重新探测目标音质；
+// 不按 app 版本隔离，升级后仍可复用；清理当前歌曲时一并删除。
+const getQualityMapStorageKey = (musicInfo: LX.Music.MusicInfo) =>
+  `lx2_quality_map_${encodeURIComponent(musicInfo.source)}_${encodeURIComponent(musicInfo.id)}`
+const getCurrentApiSource = () => String(settingState.setting['common.apiSource'] || '')
+export const getQualityMapping = async(musicInfo: LX.Music.MusicInfo, requested: LX.Quality): Promise<LX.Quality | null> => {
+  try {
+    const map = await getData<Record<string, Record<string, string>>>(getQualityMapStorageKey(musicInfo))
+    const actual = map?.[getCurrentApiSource()]?.[requested]
+    return actual && qualityNameSet.has(actual) ? actual as LX.Quality : null
+  } catch (err) {
+    return null
+  }
+}
+export const saveQualityMapping = async(musicInfo: LX.Music.MusicInfo, requested: LX.Quality, actual: LX.Quality) => {
+  if (!actual || requested === actual) return
+  try {
+    const key = getQualityMapStorageKey(musicInfo)
+    const map = await getData<Record<string, Record<string, string>>>(key) || {}
+    const apiSource = getCurrentApiSource()
+    if (!map[apiSource]) map[apiSource] = {}
+    map[apiSource][requested] = actual
+    await saveData(key, map)
+  } catch (err) {}
+}
+export const clearQualityMappingByMusic = async(musicInfo: LX.Music.MusicInfo) => {
+  await removeData(getQualityMapStorageKey(musicInfo))
+}
 
 // cacheKey 由 getMusicUrl 随解析结果显式返回并沿播放链路（setResource → playMusic →
 // handlePlayMusic → buildTracks）传递，不再经内存 Map 侧信道取用：
@@ -440,7 +573,7 @@ export const hasMusicUrlByMusic = async(musicInfo: LX.Music.MusicInfo) => {
   })
 }
 export const clearMusicUrlByMusic = async(musicInfo: LX.Music.MusicInfo) => {
-  await removeDataMultiple(qualitys.map(q => getMusicUrlStorageKey(musicInfo, q)))
+  await removeDataMultiple(allQualityNames.map(q => getMusicUrlStorageKey(musicInfo, q)))
 }
 
 export const getLyric = async(musicInfo: LX.Music.MusicInfo) => getData<LX.Music.LyricInfo>(`${storageDataPrefix.lyric}${musicInfo.id}`).then(lrcInfo => lrcInfo ?? { lyric: '' })

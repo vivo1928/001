@@ -2,7 +2,7 @@ import { userApiLog } from '@/utils/userApiLog'
 import { AppState, NativeModules } from 'react-native'
 import BackgroundTimer from 'react-native-background-timer'
 import { getMusicUrl } from '@/core/music'
-import { getPlayCacheKey } from '@/utils/data'
+import { getPlayCacheKey, getQualityMapping, isSongCacheSuppressed, saveQualityMapping } from '@/utils/data'
 import { getPlayQuality } from '@/core/music/utils'
 import { buildQualityFallbackOrder } from '@/core/music/online'
 import { isCached } from '@/plugins/player/utils'
@@ -116,11 +116,22 @@ const prefetchOne = async(musicInfo: LX.Player.PlayMusicInfo['musicInfo'], token
   if ('progress' in musicInfo) return
   const onlineInfo = musicInfo as LX.Music.MusicInfoOnline
   if (onlineInfo.source == 'local') return
+  if (isSongCacheSuppressed(onlineInfo)) {
+    userApiLog('smartcache skip', { reason: 'cacheCleared', id: onlineInfo.id })
+    return
+  }
 
   const targetQuality = getPlayQuality(settingState.setting['player.playQuality'], onlineInfo)
   // 已完整缓存则跳过，避免为缓存内的歌做无谓的链接解析
   const targetKey = getPlayCacheKey(onlineInfo, targetQuality)
   let cachedQuality = await isCached(targetKey).catch(() => false) ? targetQuality : null
+  if (!cachedQuality) {
+    // 源能力不足时曾把目标档解析成较低实际档，按持久化映射继续命中，避免反复解析。
+    const mappedQuality = await getQualityMapping(onlineInfo, targetQuality)
+    if (mappedQuality && mappedQuality != targetQuality && await isCached(getPlayCacheKey(onlineInfo, mappedQuality)).catch(() => false)) {
+      cachedQuality = mappedQuality
+    }
+  }
   if (!cachedQuality) {
     // 之前预取可能已按实际（降级后的）音质落盘，用记录的音质再判一次
     const known = KNOWN_CACHE_QUALITY.get(onlineInfo.id)
@@ -185,6 +196,7 @@ const prefetchOne = async(musicInfo: LX.Player.PlayMusicInfo['musicInfo'], token
   }
 
   let result = await resolveUrl(false)
+  if (result?.quality) void saveQualityMapping(onlineInfo, targetQuality, result.quality)
   if (await tryPrefetch(result)) return
   if (token != runToken) return
 

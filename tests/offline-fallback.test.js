@@ -11,6 +11,7 @@ const stub = {
   savedUrls: [],
   savedMetas: [], // getMusicUrlMetas 返回
   meta: { url: '', ts: 0, expired: true },
+  qualityMapping: null,
 }
 
 const buildModule = () => loadModule('src/core/music/online.ts', {
@@ -21,6 +22,9 @@ const buildModule = () => loadModule('src/core/music/online.ts', {
     getMusicUrlMeta: async() => stub.meta,
     getMusicUrlMetas: async() => stub.savedMetas,
     getPlayCacheKey: (m, q) => `lx:${m.source}:${q}:${m.id}`,
+    getQualityMapping: async() => stub.qualityMapping,
+    saveQualityMapping: async() => {},
+    clearSongCacheSuppression: async() => {},
     allQualityNames: ['128k', '320k', 'flac'],
   },
   '@/core/list': { updateListMusics: async() => {} },
@@ -64,8 +68,8 @@ test('A1: 非离线中文错误（获取链接失败）在播放场景也走缓�
   global.i18n = { t: (k) => k }
   const mod = buildModule().getMusicUrl
   const result = await mod({ musicInfo, isRefresh: false, forPlayback: true })
-  // 现在播放前就查磁盘：已缓存时用占位 URL 直接读盘，不再先联网用旧链接
-  assert.ok(result.url.includes('lx-cache-hit.invalid'))
+  // 目标的 320k 没有缓存、也没有质量映射；走错误兜底时才允许用旧链接/旧音质。
+  assert.strictEqual(result.url, 'https://old.example/a.flac')
   assert.strictEqual(result.cacheKey, 'lx:kg:flac:song1')
 })
 
@@ -158,16 +162,34 @@ test('B3: isRefresh 强制刷新不短路，已缓存也重新解析', async() =
 })
 
 
-test('C1: 目标音质未缓存但预取按其他音质落盘时，播放前直接命中该缓存（不联网）', async() => {
+test('C1: 目标音质未缓存且无质量映射时，不任意回退到旧低音质缓存', async() => {
   stub.resolveImpl = () => { throw new Error('不应被调用') }
   stub.isCachedImpl = async(key) => key == 'lx:kg:flac:song1'
+  stub.qualityMapping = null
   // 目标音质 320k 有新鲜链接，但磁盘缓存是 320k 预取降级前的 flac
   stub.meta = { url: 'https://fresh.example/f.mp3', ts: Date.now(), expired: false }
   stub.savedMetas = []
   const mod = buildModule().getMusicUrl
   const result = await mod({ musicInfo, isRefresh: false, forPlayback: true })
-  assert.ok(result.url.includes('lx-cache-hit.invalid'), `应使用占位 URL，实际: ${result.url}`)
+  // 没有“请求 320k→实际 flac”的持久映射，不能拿旧 flac 缓存冒充目标音质
+  assert.strictEqual(result.url, 'https://fresh.example/f.mp3')
+  assert.strictEqual(result.cacheKey, 'lx:kg:320k:song1')
+  stub.qualityMapping = null
+  stub.meta = { url: '', ts: 0, expired: true }
+})
+
+test('C1b: 有请求音质→实际音质映射时，可直接命中对应实际音质缓存', async() => {
+  stub.resolveImpl = () => { throw new Error('不应被调用') }
+  stub.isCachedImpl = async(key) => key == 'lx:kg:flac:song1'
+  stub.qualityMapping = 'flac'
+  stub.meta = { url: 'https://fresh.example/f.mp3', ts: Date.now(), expired: false }
+  stub.savedMetas = []
+  const mod = buildModule().getMusicUrl
+  const result = await mod({ musicInfo, isRefresh: false, forPlayback: true })
+  assert.ok(result.url.includes('lx-cache-hit.invalid'))
   assert.strictEqual(result.cacheKey, 'lx:kg:flac:song1')
+  assert.strictEqual(result.quality, 'flac')
+  stub.qualityMapping = null
   stub.meta = { url: '', ts: 0, expired: true }
 })
 

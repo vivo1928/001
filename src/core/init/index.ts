@@ -15,6 +15,7 @@ import { bootLog } from '@/utils/bootLog'
 import { perfLog, perfTimer } from '@/utils/perfLog'
 import { cheatTip } from '@/utils/tools'
 import { applyDiagnosticLogSetting, logSettingsSnapshot } from '@/utils/appLog'
+import { initSongCacheState } from '@/utils/data'
 
 let isFirstPush = true
 const handlePushedHomeScreen = async() => {
@@ -46,6 +47,7 @@ export default async() => {
   let doneStep = perfTimer('init:setting')
   const setting = await initSetting()
   doneStep()
+  await initSongCacheState()
   // 全量诊断日志默认关闭，按设置决定是否开启（原生网络日志同步切换）
   applyDiagnosticLogSetting(setting['common.isDiagnosticLog'] === true)
   // 启动时记录完整设置分组，便于从日志还原各功能开关的初始状态

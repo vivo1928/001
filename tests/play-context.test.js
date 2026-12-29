@@ -28,7 +28,15 @@ const buildModule = () => loadModule('src/components/OnlineList/listAction.ts', 
   '@/store/player/state': { playMusicInfo: { musicInfo: null } },
   '@/utils/musicSdk': { default: {} },
   '@/utils': { toOldMusicInfo: (m) => m },
-  '@/utils/data': { clearMusicUrlByMusic: () => {} },
+  '@/utils/data': {
+    clearMusicUrlByMusic: () => {},
+    getPlayCacheKey: (m, q) => `lx:${m.source}:${q}:${m.id}`,
+    getQualityMapping: async() => null,
+    saveQualityMapping: async() => {},
+    isSongCacheSuppressed: () => false,
+    clearSongCacheSuppression: async() => {},
+  },
+  '@/core/cache/songCache': { clearSongCache: async() => {} },
 })
 
 const makeList = (n) => Array.from({ length: n }, (_, i) => ({ id: `m${i}`, source: 'kg', name: `n${i}`, singer: 'x' }))

@@ -19,6 +19,7 @@ const stub = {
   randomQueue: [],
   cachedKeys: new Set(),
   verifyPrefetch: true,
+  qualityMapping: null,
   resolveImpl: async(musicInfo) => ({ url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:kg:320k:${musicInfo.id}` }),
   targetQuality: '320k',
   resolveCalls: [],
@@ -47,7 +48,12 @@ const buildModule = () => loadModule('src/core/cache/smartCache.ts', {
   },
   '@/core/music': { getMusicUrl: async({ musicInfo, quality }) => { stub.resolveCalls.push(quality); return stub.resolveImpl(musicInfo, quality) } },
   '@/core/music/online': { buildQualityFallbackOrder: (target) => (target == 'flac' ? ['flac', '320k', '128k'] : [target, '128k']) },
-  '@/utils/data': { getPlayCacheKey: (m, q) => `lx:${m.source}:${q}:${m.id}` },
+  '@/utils/data': {
+    getPlayCacheKey: (m, q) => `lx:${m.source}:${q}:${m.id}`,
+    getQualityMapping: async() => stub.qualityMapping,
+    isSongCacheSuppressed: () => false,
+    saveQualityMapping: async() => {},
+  },
   '@/core/music/utils': { getPlayQuality: () => stub.targetQuality },
   '@/plugins/player/utils': { isCached: async(key) => stub.cachedKeys.has(key) },
   '@/core/player/randomQueue': { getRandomQueue: async(count) => stub.randomQueue.slice(0, count) },
@@ -195,6 +201,22 @@ test('预取 raw ok 但 isCached 校验失败时不当成完整缓存', async() 
   // 第一次 raw ok 但未通过 isCached → 刷新链接后再试一次
   assert.strictEqual(stub.prefetched.length, 2)
   stub.verifyPrefetch = true
+})
+
+test('预取音质映射：目标音质没有缓存时按“请求→实际”映射命中实际音质缓存', async() => {
+  stub.list = makeList(3)
+  stub.playerState.playMusicInfo.musicInfo = { id: 'cur', source: 'kg' }
+  stub.playerState.playInfo.playerPlayIndex = 0
+  stub.setting['player.cacheAheadCount'] = 1
+  stub.setting['player.togglePlayMethod'] = 'listLoop'
+  stub.targetQuality = '320k'
+  stub.qualityMapping = '128k'
+  stub.cachedKeys = new Set(['lx:kg:128k:s1'])
+  stub.prefetched = []
+  const mod = buildModule()
+  await mod.runWindow()
+  assert.deepStrictEqual(stub.prefetched, [])
+  stub.qualityMapping = null
 })
 
 test('invalidatePrefetch：作废流水线并取消原生在途任务', async() => {

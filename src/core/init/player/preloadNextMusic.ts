@@ -3,6 +3,7 @@ import { getNextPlayMusicInfo } from '@/core/player/player'
 import { resetRandomQueue } from '@/core/player/randomQueue'
 import { checkUrl } from '@/utils/request'
 import { isCached } from '@/plugins/player/utils'
+import { isSongCacheSuppressed } from '@/utils/data'
 
 
 // 距歌曲结束多少秒开始预加载下一首。
@@ -31,6 +32,7 @@ const preloadNextMusicUrl = async() => {
     // 无论是否预测到下一首都标记完成，避免在歌曲最后阶段每秒重复探测
     preloadMusicInfo.done = true
     if (!info) return
+    if (isSongCacheSuppressed(info.musicInfo)) return
     preloadMusicInfo.info = info
 
     const result = await getMusicUrl({ musicInfo: info.musicInfo }).catch(() => null)

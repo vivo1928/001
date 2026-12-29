@@ -7,6 +7,7 @@ import initPlayProgress from './playProgress'
 import initPreloadNextMusic from './preloadNextMusic'
 import initSmartCache from '@/core/cache/smartCache'
 import initLyric from './lyric'
+import { initSongCache } from '@/core/cache/songCache'
 
 export default async(setting: LX.AppSetting) => {
   await initPlayer(setting)
@@ -17,5 +18,6 @@ export default async(setting: LX.AppSetting) => {
   initWatchList()
   initPlayProgress()
   initPreloadNextMusic()
+  initSongCache()
   initSmartCache()
 }

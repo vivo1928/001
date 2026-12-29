@@ -5,6 +5,9 @@ import {
   getMusicUrlMeta,
   getMusicUrlMetas,
   getPlayCacheKey,
+  getQualityMapping,
+  saveQualityMapping,
+  clearSongCacheSuppression,
   allQualityNames,
 } from '@/utils/data'
 import { updateListMusics } from '@/core/list'
@@ -83,6 +86,7 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
   forPlayback?: boolean
 }): Promise<{ url: string, cacheKey: string, quality: LX.Quality }> => {
   const targetQuality = quality ?? getPlayQuality(settingState.setting['player.playQuality'], musicInfo)
+  if (forPlayback) void clearSongCacheSuppression(musicInfo)
   const cacheMeta = await getMusicUrlMeta(musicInfo, targetQuality)
   const cacheHitUrl = 'https://lx-cache-hit.invalid/' + encodeURIComponent(musicInfo.id)
 
@@ -94,10 +98,9 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
     userApiLog('quality auto-degraded', { id: musicInfo.id, from: targetQuality, to: actual })
   }
 
-  // 播放场景先查磁盘（目标音质优先，其次任意已完整缓存的音质）：
-  // 智能预缓存可能按"实际能拿到的音质"落盘（例如目标 flac 竞速降级成 320k），
-  // 若只按目标音质 key 判断就会命中不了、重新联网；断网时表现为一直缓冲。
-  // 这里只要任一音质整首已缓存就直接用占位 URL + 对应 cacheKey 起播，不再请求音源。
+  // 播放场景先查磁盘：目标音质完全命中优先；否则只允许使用"同一自定义源此前
+  // 实际解析到的音质"映射（例如 320k 请求实际得到 128k），不再任意扫描低档缓存。
+  // 这样设置默认音质改变后会重新按新目标取链，而源能力不足时又不会反复取链。
   if (forPlayback && !isRefresh) {
     const targetKey = getPlayCacheKey(musicInfo, targetQuality)
     if (await TrackPlayer.isCached(targetKey).catch(() => false)) {
@@ -105,16 +108,14 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
       await applyAudioModeForQuality(targetQuality)
       return { url: cacheHitUrl, cacheKey: targetKey, quality: targetQuality }
     }
-    // 先查这首歌实际声明/出现过的音质，再兜底查全部音质名；命中即停
-    const fallbackQualities = [...new Set([...Object.keys((musicInfo.meta?._qualitys ?? {}) as Record<string, unknown>), ...allQualityNames])]
-    for (const q of fallbackQualities) {
-      if (q == targetQuality) continue
-      const key = getPlayCacheKey(musicInfo, q)
-      if (await TrackPlayer.isCached(key).catch(() => false)) {
-        userApiLog('cache hit', { id: musicInfo.id, quality: q, key, fallback: true })
-        markActualQuality(q as LX.Quality)
-        await applyAudioModeForQuality(q)
-        return { url: cacheHitUrl, cacheKey: key, quality: q as LX.Quality }
+    const mappedQuality = await getQualityMapping(musicInfo, targetQuality)
+    if (mappedQuality && mappedQuality != targetQuality) {
+      const mappedKey = getPlayCacheKey(musicInfo, mappedQuality)
+      if (await TrackPlayer.isCached(mappedKey).catch(() => false)) {
+        userApiLog('cache hit', { id: musicInfo.id, quality: mappedQuality, key: mappedKey, fallback: true, mapped: true })
+        markActualQuality(mappedQuality)
+        await applyAudioModeForQuality(mappedQuality)
+        return { url: cacheHitUrl, cacheKey: mappedKey, quality: mappedQuality }
       }
     }
   }
@@ -181,6 +182,8 @@ export const getMusicUrl = async({ musicInfo, quality, isRefresh, allowToggleSou
     return await handleGetOnlineMusicUrl({ musicInfo, quality, onToggleSource, isRefresh, allowToggleSource }).then(async({ url, quality: resultQuality, musicInfo: targetMusicInfo, isFromCache }) => {
       if (targetMusicInfo.id != musicInfo.id && !isFromCache) void saveMusicUrl(targetMusicInfo, resultQuality, url)
       void saveMusicUrl(musicInfo, resultQuality, url)
+      // 记录请求音质到实际音质的映射；更换自定义源后映射自然失效，重新给目标音质一次机会。
+      void saveQualityMapping(musicInfo, targetQuality, resultQuality)
       if (forPlayback) await applyAudioModeForQuality(resultQuality)
       markActualQuality(resultQuality)
       return { url, cacheKey: getPlayCacheKey(musicInfo, resultQuality), quality: resultQuality }

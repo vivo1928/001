@@ -9,7 +9,7 @@ import { addDislikeInfo, hasDislike } from '@/core/dislikeList'
 import playerState from '@/store/player/state'
 import musicSdk from '@/utils/musicSdk'
 import { toOldMusicInfo } from '@/utils'
-import { clearMusicUrlByMusic } from '@/utils/data'
+import { clearSongCache } from '@/core/cache/songCache'
 
 /**
  * 播放歌曲。带列表上下文（搜索结果、歌单/专辑页等）时整段装载为播放上下文，
@@ -51,7 +51,7 @@ export const handleShowMusicSourceDetail = async(minfo: LX.Music.MusicInfoOnline
 
 export const clearMusicUrl = async(musicInfo: LX.Music.MusicInfoOnline) => {
   try {
-    await clearMusicUrlByMusic(musicInfo)
+    await clearSongCache(musicInfo)
   } catch (error) {
     toast(global.i18n.t('list_remove_cache_fail_tip', { msg: (error as Error).message }))
     return
@@ -74,4 +74,3 @@ export const handleDislikeMusic = async(musicInfo: LX.Music.MusicInfoOnline) => 
     void playNext(true)
   }
 }
-

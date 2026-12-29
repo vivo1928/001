@@ -11,7 +11,7 @@ import type { SelectInfo } from './ListMenu'
 import { type Metadata } from '@/components/MetadataEditModal'
 import musicSdk from '@/utils/musicSdk'
 import { getListMusicSync } from '@/utils/listManage'
-import { clearMusicUrlByMusic } from '@/utils/data'
+import { clearSongCache } from '@/core/cache/songCache'
 
 export const handlePlay = (listId: SelectInfo['listId'], index: SelectInfo['index']) => {
   void playList(listId, index)
@@ -120,7 +120,7 @@ export const handleShowMusicSourceDetail = async(minfo: SelectInfo['musicInfo'])
 
 export const clearMusicUrl = async(musicInfo: SelectInfo['musicInfo']) => {
   try {
-    await clearMusicUrlByMusic(musicInfo)
+    await clearSongCache(musicInfo)
   } catch (error) {
     toast(global.i18n.t('list_remove_cache_fail_tip', { msg: (error as Error).message }))
     return

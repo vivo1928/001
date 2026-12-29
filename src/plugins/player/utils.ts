@@ -1,3 +1,4 @@
+import { NativeModules } from 'react-native'
 import TrackPlayer, { Capability, Event, RepeatMode, State } from 'react-native-track-player'
 import BackgroundTimer from 'react-native-background-timer'
 import { playMusic as handlePlayMusic } from './playList'
@@ -206,6 +207,15 @@ export const resetPlay = async() => Promise.all([setPause(), setCurrentTime(0)])
 export const isCached = async(url: string) => TrackPlayer.isCached(url)
 export const getCacheSize = async() => TrackPlayer.getCacheSize()
 export const clearCache = async() => TrackPlayer.clearCache()
+/**
+ * 按 cacheKey 删除磁盘音频缓存（原生 SimpleCache.removeResource）。
+ * 单曲清理使用；不传全量清理，避免打断其它歌曲缓存。
+ */
+export const removeCacheKeys = async(keys: string[]) => {
+  const module = NativeModules.TrackPlayerModule
+  if (!module?.removeCacheKeys) throw new Error('removeCacheKeys native module unavailable')
+  return module.removeCacheKeys(keys)
+}
 export const migratePlayerCache = async() => {
   const newCachePath = privateStorageDirectoryPath + '/TrackPlayer'
   if (await existsFile(newCachePath)) return

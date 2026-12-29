@@ -606,6 +606,71 @@ const rootPath = path.join(__dirname, './')
   await assertSingle(exoPlaybackPath, 'void prefetchToCache(')
   await assertSingle(localPlaybackPath, 'public void prefetchToCache(')
 
+  // ===== 单曲缓存按 key 删除（removeCacheKeys） =====
+  // 单曲清缓存需要删除该歌曲所有音质的 SimpleCache 资源；不能清全部，否则会打断其它歌曲。
+  const removeLocalOld = '    public void isCached(String url, Promise promise) {'
+  const removeLocalNew = `    public void removeCacheKeys(java.util.List<String> keys, Promise promise) {
+        if (cache == null) {
+            promise.resolve(0);
+            return;
+        }
+        int removed = 0;
+        if (keys != null) {
+            for (String key : keys) {
+                if (key == null || key.isEmpty()) continue;
+                try {
+                    if (cache.removeResource(key)) removed++;
+                } catch (Exception ignored) {}
+            }
+        }
+        promise.resolve(removed);
+    }
+
+    public void isCached(String url, Promise promise) {`
+  const removeExoOld = '    public abstract void cancelPrefetch(Promise promise);'
+  const removeExoNew = `    public abstract void cancelPrefetch(Promise promise);
+
+    public abstract void removeCacheKeys(java.util.List<String> keys, Promise promise);`
+  const removeModuleOld = `    @ReactMethod
+    public void isCached(String url, final Promise callback) {`
+  const removeModuleNew = `    @ReactMethod
+    public void removeCacheKeys(com.facebook.react.bridge.ReadableArray keys, final Promise callback) {
+        java.util.List<String> list = new java.util.ArrayList<>();
+        if (keys != null) {
+            for (int i = 0; i < keys.size(); i++) {
+                String key = keys.getString(i);
+                if (key != null) list.add(key);
+            }
+        }
+        waitForConnection(() -> binder.getPlayback().removeCacheKeys(list, callback));
+    }
+
+    @ReactMethod
+    public void isCached(String url, final Promise callback) {`
+
+  await applyNamedPatch(localPlaybackPath, 'LocalPlayback.java removeCacheKeys',
+    removeLocalOld, removeLocalNew, 'public void removeCacheKeys(')
+  await applyNamedPatch(exoPlaybackPath, 'ExoPlayback.java removeCacheKeys',
+    removeExoOld, removeExoNew, 'void removeCacheKeys(')
+  await applyNamedPatch(musicModulePath, 'MusicModule.java removeCacheKeys',
+    removeModuleOld, removeModuleNew, 'public void removeCacheKeys(')
+
+  const assertHas = async(filePath, token) => {
+    try {
+      const text = (await fs.promises.readFile(filePath)).toString()
+      if (!text.includes(token)) {
+        console.error(`ERROR: ${filePath} 缺少 "${token}"，原生按 key 删除缓存补丁未生效`)
+        process.exit(1)
+      }
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return
+      throw err
+    }
+  }
+  await assertHas(musicModulePath, 'public void removeCacheKeys(')
+  await assertHas(exoPlaybackPath, 'void removeCacheKeys(')
+  await assertHas(localPlaybackPath, 'public void removeCacheKeys(')
+
   // Gradle 9 移除 jcenter()，react-native-exception-handler 2.10 仍在 buildscript 中使用
   const exceptionHandlerGradlePath = path.join(rootPath, 'node_modules/react-native-exception-handler/android/build.gradle')
   await applyNamedPatch(exceptionHandlerGradlePath, 'react-native-exception-handler jcenter',
