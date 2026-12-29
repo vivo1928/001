@@ -1,13 +1,20 @@
 import { importUserApi } from '@/core/userApi'
+import { setApiSource } from '@/core/apiSource'
 import { readFile, stat } from '@/utils/fs'
 import { log } from '@/utils/log'
 import { toast } from '@/utils/tools'
+import settingState from '@/store/setting/state'
+import { state as userApiState } from '@/store/userApi'
 
 const MAX_IMPORT_FILE_SIZE = 50 * 1024 * 1024 // 50MB（配合 largeHeap，堆空间更充足）
 
 export const handleImportScript = async(script: string) => {
-  await importUserApi(script).then(() => {
+  const activeId = settingState.setting['common.apiSource']
+  const activeApi = userApiState.list.find(api => api.id === activeId)
+  await importUserApi(script).then(info => {
     toast(global.i18n.t('user_api_import_success_tip'))
+    // 同名导入视为更新：立即切到新脚本，避免仍旧运行旧源、旧缓存继续命中
+    if (activeApi && info && activeApi.name === info.name) setApiSource(info.id)
   }).catch((error: any) => {
     log.error(error.stack)
     toast(global.i18n.t('user_api_import_failed_tip', { message: error.message }), 'long')
@@ -32,4 +39,3 @@ export const handleImportLocalFile = async(path: string) => {
     toast(global.i18n.t('user_api_import_failed_tip', { message: error.message }), 'long')
   })
 }
-

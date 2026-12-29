@@ -1,6 +1,8 @@
 import { getData, saveData, getAllKeys, removeDataMultiple, saveDataMultiple, removeData, getDataMultiple } from '@/plugins/storage'
 import { DEFAULT_SETTING, LIST_IDS, storageDataPrefix, type NAV_ID_Type } from '@/config/constant'
 import { throttle } from './common'
+import { versionCode } from '../../package.json'
+import settingState from '@/store/setting/state'
 // import { gzip, ungzip } from '@/utils/nativeModules/gzip'
 // import { readFile, writeFile, temporaryDirectoryPath, unlink } from '@/utils/fs'
 // import { isNotificationsEnabled, openNotificationPermissionActivity, shareText } from '@/utils/nativeModules/utils'
@@ -340,12 +342,20 @@ export const removeListMusics = async(ids: string[]): Promise<void> => {
 }
 
 
+// 缓存命名空间：app 版本 + 当前激活的自定义源 id。
+// 这样安装新 app 版本、或导入/切换自定义源后，旧音频缓存和旧播放链接立即不再命中，
+// 不会出现"更新完还先复用旧缓存、过一会儿才生效"的延迟。
+export const getPlayCacheNamespace = () => {
+  const apiSource = String(settingState.setting['common.apiSource'] || '')
+  return 'v' + versionCode + '_' + encodeURIComponent(apiSource)
+}
+
 // 稳定磁盘缓存 key：ExoPlayer 默认用完整 URL 派生缓存 key，URL 刷新后就命中不了旧缓存。
-// 这里按"音源+歌曲id+音质"生成固定 key，配合原生 Track.cacheKey 实现边存边播：
-// 同一首歌同一音质永远命中同一块磁盘缓存，无论签名 URL 怎么刷新。
+// 这里按"音源+歌曲id+音质+缓存命名空间"生成固定 key，配合原生 Track.cacheKey 实现边存边播：
+// 同一首歌同一音质、同一版本/音源永远命中同一块磁盘缓存，无论签名 URL 怎么刷新。
 // 各分段用 encodeURIComponent 转义后再用 `:` 拼接，保证分段边界无歧义、不同歌曲不会拼出相同 key。
 export const getPlayCacheKey = (musicInfo: LX.Music.MusicInfo, quality: LX.Quality) =>
-['lx', encodeURIComponent(musicInfo.source), encodeURIComponent(quality), encodeURIComponent(musicInfo.id)].join(':')
+  ['lx', encodeURIComponent(musicInfo.source), encodeURIComponent(quality), encodeURIComponent(musicInfo.id), encodeURIComponent(getPlayCacheNamespace())].join(':')
 
 // cacheKey 由 getMusicUrl 随解析结果显式返回并沿播放链路（setResource → playMusic →
 // handlePlayMusic → buildTracks）传递，不再经内存 Map 侧信道取用：
@@ -358,13 +368,19 @@ const musicUrlTTLUserApi = 5 * 60 * 1000
 const getMusicUrlTTL = (musicInfo: LX.Music.MusicInfo) =>
   musicInfo.source.startsWith('user_api_') ? musicUrlTTLUserApi : musicUrlTTL
 
+// 播放链接缓存同样按 app 版本 + 当前自定义源隔离，避免旧签名链接在源更新后继续命中
+const getMusicUrlStoragePrefix = (musicInfo: LX.Music.MusicInfo) =>
+  `${storageDataPrefix.musicUrl}${getPlayCacheNamespace()}_${musicInfo.id}_`
+const getMusicUrlStorageKey = (musicInfo: LX.Music.MusicInfo, type: LX.Quality) =>
+  `${getMusicUrlStoragePrefix(musicInfo)}${type}`
+
 /**
  * 读取缓存的播放链接及其元信息（不做过期过滤）。
  * 过期链接不删除而是保留：离线时可用旧链接去命中 ExoPlayer 磁盘缓存继续播放。
  * 旧格式纯字符串没有 ts，视为已过期但保留 url 供离线兜底。
  */
 export const getMusicUrlMeta = async(musicInfo: LX.Music.MusicInfo, type: LX.Quality): Promise<{ url: string, ts: number, expired: boolean }> => {
-  const data = await getData<{ url: string, ts: number } | string>(`${storageDataPrefix.musicUrl}${musicInfo.id}_${type}`)
+  const data = await getData<{ url: string, ts: number } | string>(getMusicUrlStorageKey(musicInfo, type))
   if (!data) return { url: '', ts: 0, expired: true }
   if (typeof data === 'string') return { url: data, ts: 0, expired: true }
   const ts = data.ts ?? 0
@@ -377,10 +393,10 @@ export const getMusicUrl = async(musicInfo: LX.Music.MusicInfo, type: LX.Quality
   return meta.expired ? '' : meta.url
 }
 export const removeMusicUrl = async(musicInfo: LX.Music.MusicInfo, type: LX.Quality) => {
-  await removeData(`${storageDataPrefix.musicUrl}${musicInfo.id}_${type}`)
+  await removeData(getMusicUrlStorageKey(musicInfo, type))
 }
 export const saveMusicUrl = async(musicInfo: LX.Music.MusicInfo, type: LX.Quality, url: string) => {
-  await saveData(`${storageDataPrefix.musicUrl}${musicInfo.id}_${type}`, { url, ts: Date.now() })
+  await saveData(getMusicUrlStorageKey(musicInfo, type), { url, ts: Date.now() })
 }
 export const clearMusicUrl = async(keys?: string[]) => {
   if (!keys) keys = (await getAllKeys()).filter(key => key.startsWith(storageDataPrefix.musicUrl))
@@ -399,7 +415,7 @@ export const allQualityNames = [...qualityNameSet] as LX.Quality[]
  * 供离线兜底遍历所有可能命中磁盘缓存的音质，不局限于当前音源声明的 qualityList。
  */
 export const getMusicUrlMetas = async(musicInfo: LX.Music.MusicInfo): Promise<Array<{ quality: LX.Quality, url: string, ts: number, expired: boolean }>> => {
-  const prefix = `${storageDataPrefix.musicUrl}${musicInfo.id}_`
+  const prefix = getMusicUrlStoragePrefix(musicInfo)
   const keys = (await getAllKeys()).filter(key => key.startsWith(prefix))
   const metas: Array<{ quality: LX.Quality, url: string, ts: number, expired: boolean }> = []
   for (const key of keys) {
@@ -413,7 +429,7 @@ export const getMusicUrlMetas = async(musicInfo: LX.Music.MusicInfo): Promise<Ar
 
 export const qualitys = ['128k', '320k', 'flac', 'flac24bit']
 export const hasMusicUrlByMusic = async(musicInfo: LX.Music.MusicInfo) => {
-  return getDataMultiple(qualitys.map(q => `${storageDataPrefix.musicUrl}${musicInfo.id}_${q}`)).then((urls) => {
+  return getDataMultiple(qualitys.map(q => getMusicUrlStorageKey(musicInfo, q))).then((urls) => {
     return urls.some(([, data]) => {
       if (!data) return false
       // 过期链接仍可用于离线命中缓存，也算"有缓存"
@@ -424,7 +440,7 @@ export const hasMusicUrlByMusic = async(musicInfo: LX.Music.MusicInfo) => {
   })
 }
 export const clearMusicUrlByMusic = async(musicInfo: LX.Music.MusicInfo) => {
-  await removeDataMultiple(qualitys.map(q => `${storageDataPrefix.musicUrl}${musicInfo.id}_${q}`))
+  await removeDataMultiple(qualitys.map(q => getMusicUrlStorageKey(musicInfo, q)))
 }
 
 export const getLyric = async(musicInfo: LX.Music.MusicInfo) => getData<LX.Music.LyricInfo>(`${storageDataPrefix.lyric}${musicInfo.id}`).then(lrcInfo => lrcInfo ?? { lyric: '' })

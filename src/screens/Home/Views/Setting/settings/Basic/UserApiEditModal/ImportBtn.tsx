@@ -12,10 +12,12 @@ import { useTheme } from '@/store/theme/hook'
 
 interface BtnProps {
   btnStyle?: _DorpDownMenuProps<any[]>['btnStyle']
+  /** 导入子弹窗关闭后通知外层，用于把被嵌套 Modal 遮住的自定义源弹窗重新呈现在前台 */
+  onImportHide?: () => void
 }
 
 
-export default ({ btnStyle }: BtnProps) => {
+export default ({ btnStyle, onImportHide }: BtnProps) => {
   const t = useI18n()
   const theme = useTheme()
   const scriptImportExportRef = useRef<ScriptImportExportType>(null)
@@ -59,7 +61,7 @@ export default ({ btnStyle }: BtnProps) => {
     >
       <Text size={14} color={theme['c-button-font']}>{t('user_api_btn_import')}</Text>
       <ScriptImportExport ref={scriptImportExportRef} />
-      <ScriptImportOnline ref={scriptImportOnlineRef} />
+      <ScriptImportOnline ref={scriptImportOnlineRef} onHide={onImportHide} />
     </DorpDownMenu>
   )
 }

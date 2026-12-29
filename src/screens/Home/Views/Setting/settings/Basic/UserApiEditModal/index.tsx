@@ -107,7 +107,14 @@ export default forwardRef<UserApiEditModalType, {}>((props, ref) => {
               <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleCancel} accessibilityLabel={t('close')}>
                 <Text size={14} color={theme['c-button-font']}>{t('close')}</Text>
               </Button>
-              <ImportBtn btnStyle={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} />
+              <ImportBtn
+                btnStyle={{ ...styles.btn, backgroundColor: theme['c-button-background'] }}
+                onImportHide={() => {
+                  // Android 上子 Modal 关闭后，父 Modal 可能被原生层吞掉；延迟重呈现一次，
+                  // 否则会出现“导入后返回两次/直接掉回设置页”的错觉。
+                  setTimeout(() => { dialogRef.current?.setVisible(true) }, 150)
+                }}
+              />
             </View>
     </Dialog>
   )
@@ -155,5 +162,4 @@ const styles = createStyle({
     marginRight: 15,
   },
 })
-
 

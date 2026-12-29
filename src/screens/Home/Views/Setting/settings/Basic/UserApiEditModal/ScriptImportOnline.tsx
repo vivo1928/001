@@ -50,7 +50,7 @@ export interface ScriptImportOnlineType {
 }
 
 
-export default forwardRef<ScriptImportOnlineType, {}>((props, ref) => {
+export default forwardRef<ScriptImportOnlineType, { onHide?: () => void }>(({ onHide }, ref) => {
   const t = useI18n()
   const alertRef = useRef<ConfirmAlertType>(null)
   const urlInputRef = useRef<UrlInputType>(null)
@@ -110,6 +110,7 @@ export default forwardRef<ScriptImportOnlineType, {}>((props, ref) => {
       ? <ConfirmAlert
           ref={alertRef}
           onConfirm={handleImport}
+          onHide={onHide}
           disabledConfirm={btn.disabled}
           confirmText={btn.text}
         >
@@ -138,5 +139,4 @@ const styles = createStyle({
     // paddingBottom: 2,
   },
 })
-
 
