@@ -461,33 +461,59 @@ export const removePendingSongCacheCleanups = async(entries: SongCacheCleanupEnt
   await persistSongCacheState()
 }
 
-// 音质映射：请求音质 → 实际音质。按当前自定义源隔离：换源后可重新探测目标音质；
-// 不按 app 版本隔离，升级后仍可复用；清理当前歌曲时一并删除。
+// 音质映射：请求音质 → 实际音质。按 app 版本、当前自定义源、默认播放音质隔离：
+// 升级、换源、用户在设置里改默认音质后都会重新验证目标音质，不再被旧的 320→128 映射锁死。
+const getQualityMapBaseKey = (musicInfo: LX.Music.MusicInfo) =>
+  `lx2_quality_map_${encodeURIComponent(musicInfo.source)}_${encodeURIComponent(musicInfo.id)}_`
 const getQualityMapStorageKey = (musicInfo: LX.Music.MusicInfo) =>
-  `lx2_quality_map_${encodeURIComponent(musicInfo.source)}_${encodeURIComponent(musicInfo.id)}`
+  `${getQualityMapBaseKey(musicInfo)}${encodeURIComponent(String(settingState.setting['player.playQuality'] || ''))}_${encodeURIComponent(getPlayCacheNamespace())}`
 const getCurrentApiSource = () => String(settingState.setting['common.apiSource'] || '')
+const qualityMappingMemory = new Map<string, LX.Quality | null>()
+const qualityMappingMemoryKey = (key: string, requested: LX.Quality) => `${key}|${requested}`
 export const getQualityMapping = async(musicInfo: LX.Music.MusicInfo, requested: LX.Quality): Promise<LX.Quality | null> => {
+  const key = getQualityMapStorageKey(musicInfo)
+  const memKey = qualityMappingMemoryKey(key, requested)
+  if (qualityMappingMemory.has(memKey)) return qualityMappingMemory.get(memKey) ?? null
   try {
-    const map = await getData<Record<string, Record<string, string>>>(getQualityMapStorageKey(musicInfo))
+    const map = await getData<Record<string, Record<string, string>>>(key)
     const actual = map?.[getCurrentApiSource()]?.[requested]
-    return actual && qualityNameSet.has(actual) ? actual as LX.Quality : null
+    const value = actual && actual !== requested && qualityNameSet.has(actual) ? actual as LX.Quality : null
+    if (qualityMappingMemory.size > 500) qualityMappingMemory.clear()
+    qualityMappingMemory.set(memKey, value)
+    return value
   } catch (err) {
     return null
   }
 }
 export const saveQualityMapping = async(musicInfo: LX.Music.MusicInfo, requested: LX.Quality, actual: LX.Quality) => {
-  if (!actual || requested === actual) return
+  if (!actual) return
+  const key = getQualityMapStorageKey(musicInfo)
+  const memKey = qualityMappingMemoryKey(key, requested)
   try {
-    const key = getQualityMapStorageKey(musicInfo)
     const map = await getData<Record<string, Record<string, string>>>(key) || {}
     const apiSource = getCurrentApiSource()
     if (!map[apiSource]) map[apiSource] = {}
-    map[apiSource][requested] = actual
+    if (requested === actual) {
+      // 源重新拿到了目标音质，删除旧的降级映射，避免以后缓存淘汰时又回退到旧档。
+      if (map[apiSource][requested] === undefined) {
+        qualityMappingMemory.set(memKey, null)
+        return
+      }
+      delete map[apiSource][requested]
+      qualityMappingMemory.set(memKey, null)
+    } else {
+      map[apiSource][requested] = actual
+      if (qualityMappingMemory.size > 500) qualityMappingMemory.clear()
+      qualityMappingMemory.set(memKey, actual)
+    }
     await saveData(key, map)
   } catch (err) {}
 }
 export const clearQualityMappingByMusic = async(musicInfo: LX.Music.MusicInfo) => {
-  await removeData(getQualityMapStorageKey(musicInfo))
+  const base = getQualityMapBaseKey(musicInfo)
+  const keys = (await getAllKeys()).filter(key => key.startsWith(base))
+  if (keys.length) await removeDataMultiple(keys)
+  qualityMappingMemory.clear()
 }
 
 // cacheKey 由 getMusicUrl 随解析结果显式返回并沿播放链路（setResource → playMusic →

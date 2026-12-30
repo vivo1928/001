@@ -12,7 +12,7 @@ const storage = {
   saveDataMultiple: async(pairs) => { for (const [key, value] of pairs) store.set(key, value) },
   getAllKeys: async() => [...store.keys()],
 }
-const settingState = { setting: { 'common.apiSource': 'user_api_a' } }
+const settingState = { setting: { 'common.apiSource': 'user_api_a', 'player.playQuality': '320k' } }
 const prefix = new Proxy({}, { get: (_, key) => `${String(key)}_` })
 
 const buildData = () => loadModule('src/utils/data.ts', {
@@ -64,5 +64,17 @@ test('音质映射按自定义源隔离，可被单曲清理删除', async() => 
   assert.strictEqual(await data.getQualityMapping(musicInfo, '320k'), null)
   await data.clearQualityMappingByMusic(musicInfo)
   settingState.setting['common.apiSource'] = 'user_api_a'
+  assert.strictEqual(await data.getQualityMapping(musicInfo, '320k'), null)
+})
+
+test('用户修改默认音质后旧的请求→实际映射立即失效', async() => {
+  store.clear()
+  const data = buildData()
+  await data.initSongCacheState()
+  settingState.setting['common.apiSource'] = 'user_api_a'
+  settingState.setting['player.playQuality'] = '320k'
+  await data.saveQualityMapping(musicInfo, '320k', '128k')
+  assert.strictEqual(await data.getQualityMapping(musicInfo, '320k'), '128k')
+  settingState.setting['player.playQuality'] = 'flac'
   assert.strictEqual(await data.getQualityMapping(musicInfo, '320k'), null)
 })
