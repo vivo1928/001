@@ -153,10 +153,10 @@ const prefetchOne = async(musicInfo: LX.Player.PlayMusicInfo['musicInfo'], token
         quality: q,
         isRefresh,
         forPlayback: false,
-        allowToggleSource: true,
-        onToggleSource: (target: any) => {
-          userApiLog('smartcache toggle source', { from: onlineInfo.source, to: target?.source })
-        },
+        // 预取只负责给这首歌写缓存，绝不能因为解析失败改变当前播放源；
+        // 之前允许换源会把当前歌从 tx 切到 kg，触发 musicToggled 再次预取，
+        // 形成反复取链/重复 check，同时让旧源缓存 key 命中不了。
+        allowToggleSource: false,
       }).catch(() => null)
       if (result?.url) {
         if (q != targetQuality) userApiLog('smartcache downgrade', { id: onlineInfo.id, from: targetQuality, to: q })

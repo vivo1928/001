@@ -47,7 +47,7 @@ const buildModule = () => loadModule('src/core/cache/smartCache.ts', {
     setTimeout: (fn) => { stub.timerFn = fn; return 1 },
     clearTimeout: () => { stub.timerFn = null },
   },
-  '@/core/music': { getMusicUrl: async({ musicInfo, quality }) => { stub.resolveCalls.push(quality); return stub.resolveImpl(musicInfo, quality) } },
+  '@/core/music': { getMusicUrl: async({ musicInfo, quality, allowToggleSource }) => { stub.resolveCalls.push(quality); stub.allowToggleSource = allowToggleSource; return stub.resolveImpl(musicInfo, quality) } },
   '@/core/music/online': { buildQualityFallbackOrder: (target) => (target == 'flac' ? ['flac', '320k', '128k'] : [target, '128k']) },
   '@/utils/data': {
     getPlayCacheKey: (m, q) => `lx:${m.source}:${q}:${m.id}`,
@@ -220,6 +220,16 @@ test('当前曲正在播放时也要先补全当前歌，保证快进快退和�
   await mod.runCurrentFill()
   assert.deepStrictEqual(stub.prefetched.map(p => p.cacheKey), ['lx:kg:320k:s0'])
   stub.playerState.isPlay = false
+})
+
+test('预取当前歌时不允许换源，避免改变播放源和触发切歌循环', async() => {
+  stub.playerState.playMusicInfo.musicInfo = { id: 's0', source: 'kg' }
+  stub.prefetched = []
+  stub.cachedKeys = new Set()
+  stub.resolveImpl = async(musicInfo) => ({ url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:kg:320k:${musicInfo.id}` })
+  const mod = buildModule()
+  await mod.runCurrentFill()
+  assert.strictEqual(stub.allowToggleSource, false)
 })
 
 test('预取 raw ok 但 isCached 校验失败时不当成完整缓存', async() => {
