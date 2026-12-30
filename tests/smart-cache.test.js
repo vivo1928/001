@@ -25,12 +25,13 @@ const stub = {
   resolveCalls: [],
   prefetched: [],
   cancelled: 0,
+  appStateCurrent: 'background',
 }
 
 const buildModule = () => loadModule('src/core/cache/smartCache.ts', {
   react: {},
   'react-native': {
-    AppState: { currentState: 'background', addEventListener: () => ({ remove: () => {} }) },
+    AppState: { get currentState() { return stub.appStateCurrent }, addEventListener: () => ({ remove: () => {} }) },
     NativeModules: {
       TrackPlayerModule: {
         prefetchToCache: async(url, cacheKey) => {
@@ -127,14 +128,17 @@ test('窗口维护：已缓存跳过、占位链接不预取、正常歌预取',
   stub.playerState.playInfo.playerPlayIndex = 0
   stub.setting['player.cacheAheadCount'] = 2
   stub.prefetched = []
-  // s1 正常预取；s2 解析返回占位链接 → 不预取
+  // 当前曲优先补全；s1 正常预取；s2 解析返回占位链接 → 不预取
   stub.cachedKeys = new Set()
   stub.resolveImpl = async(musicInfo) => musicInfo.id == 's2'
     ? { url: 'https://lx-cache-hit.invalid/s2', cacheKey: 'lx:kg:320k:s2' }
     : { url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:kg:320k:${musicInfo.id}` }
   const mod = buildModule()
   await mod.runWindow()
-  assert.deepStrictEqual(stub.prefetched, [{ url: 'https://cdn.example/s1.mp3', cacheKey: 'lx:kg:320k:s1' }])
+  assert.deepStrictEqual(stub.prefetched, [
+    { url: 'https://cdn.example/cur.mp3', cacheKey: 'lx:kg:320k:cur' },
+    { url: 'https://cdn.example/s1.mp3', cacheKey: 'lx:kg:320k:s1' },
+  ])
 })
 
 test('滑动窗口：切一首只补新进窗口的一首', async() => {
@@ -149,7 +153,7 @@ test('滑动窗口：切一首只补新进窗口的一首', async() => {
   // 第一轮：窗口 [s1, s2, s3] 全部未缓存 → 都预取
   stub.playerState.playInfo.playerPlayIndex = 0
   await mod.runWindow()
-  assert.deepStrictEqual(stub.prefetched.map(p => p.cacheKey), ['lx:kg:320k:s1', 'lx:kg:320k:s2', 'lx:kg:320k:s3'])
+  assert.deepStrictEqual(stub.prefetched.map(p => p.cacheKey), ['lx:kg:320k:cur', 'lx:kg:320k:s1', 'lx:kg:320k:s2', 'lx:kg:320k:s3'])
 
   // 模拟切歌到 s1：窗口变为 [s2, s3, s4]，前三首已在缓存 → 只补 s4
   stub.prefetched = []
@@ -175,14 +179,46 @@ test('当前曲补全：已缓存跳过，未缓存补全', async() => {
   assert.deepStrictEqual(stub.prefetched.map(p => p.cacheKey), ['lx:kg:320k:s0'])
 })
 
-test('当前曲正在播放时不做整首预取，避免与边播边存争抢缓存', async() => {
+test('仅在后台预取时，前台也先缓存当前歌，但不预取后续歌曲', async() => {
+  stub.appStateCurrent = 'active'
+  stub.setting['player.isSmartCacheBackgroundOnly'] = true
+  stub.list = makeList(3)
+  stub.playerState.playMusicInfo.musicInfo = { id: 'cur', source: 'kg' }
+  stub.playerState.playInfo.playerPlayIndex = 0
+  stub.setting['player.cacheAheadCount'] = 2
+  stub.setting['player.togglePlayMethod'] = 'listLoop'
+  stub.prefetched = []
+  stub.cachedKeys = new Set()
+  stub.resolveImpl = async(musicInfo) => ({ url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:kg:320k:${musicInfo.id}` })
+  const mod = buildModule()
+  await mod.runWindow()
+  assert.deepStrictEqual(stub.prefetched.map(p => p.cacheKey), ['lx:kg:320k:cur'])
+  stub.appStateCurrent = 'background'
+  stub.setting['player.isSmartCacheBackgroundOnly'] = false
+})
+
+test('历史设置 cacheAheadCount=0 按默认 10 处理，不再只补当前歌', async() => {
+  stub.list = makeList(12)
+  stub.playerState.playMusicInfo.musicInfo = { id: 'cur', source: 'kg' }
+  stub.playerState.playInfo.playerPlayIndex = 0
+  stub.setting['player.cacheAheadCount'] = 0
+  stub.setting['player.togglePlayMethod'] = 'listLoop'
+  stub.prefetched = []
+  stub.cachedKeys = new Set(['lx:kg:320k:cur'])
+  stub.resolveImpl = async(musicInfo) => ({ url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:kg:320k:${musicInfo.id}` })
+  const mod = buildModule()
+  await mod.runWindow()
+  assert.strictEqual(stub.prefetched.length, 10, '0 应回退为默认 10 首后续歌曲')
+})
+
+test('当前曲正在播放时也要先补全当前歌，保证快进快退和切回上一首命中缓存', async() => {
   stub.playerState.playMusicInfo.musicInfo = { id: 's0', source: 'kg' }
   stub.playerState.isPlay = true
   stub.prefetched = []
   stub.cachedKeys = new Set()
   const mod = buildModule()
   await mod.runCurrentFill()
-  assert.deepStrictEqual(stub.prefetched, [])
+  assert.deepStrictEqual(stub.prefetched.map(p => p.cacheKey), ['lx:kg:320k:s0'])
   stub.playerState.isPlay = false
 })
 
@@ -193,7 +229,7 @@ test('预取 raw ok 但 isCached 校验失败时不当成完整缓存', async() 
   stub.setting['player.cacheAheadCount'] = 1
   stub.setting['player.togglePlayMethod'] = 'listLoop'
   stub.prefetched = []
-  stub.cachedKeys = new Set()
+  stub.cachedKeys = new Set(['lx:kg:320k:cur'])
   stub.verifyPrefetch = false
   stub.resolveImpl = async(musicInfo) => ({ url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:kg:320k:${musicInfo.id}` })
   const mod = buildModule()
@@ -211,7 +247,7 @@ test('预取音质映射：目标音质没有缓存时按“请求→实际”�
   stub.setting['player.togglePlayMethod'] = 'listLoop'
   stub.targetQuality = '320k'
   stub.qualityMapping = '128k'
-  stub.cachedKeys = new Set(['lx:kg:128k:s1'])
+  stub.cachedKeys = new Set(['lx:kg:320k:cur', 'lx:kg:128k:s1'])
   stub.prefetched = []
   const mod = buildModule()
   await mod.runWindow()
@@ -237,7 +273,7 @@ test('下载条目与本地源不进入预缓存', async() => {
   stub.setting['player.cacheAheadCount'] = 10
   stub.setting['player.togglePlayMethod'] = 'listLoop'
   stub.prefetched = []
-  stub.cachedKeys = new Set()
+  stub.cachedKeys = new Set(['lx:kg:320k:cur'])
   stub.resolveImpl = async(musicInfo) => ({ url: `https://cdn.example/${musicInfo.id}.mp3`, cacheKey: `lx:${musicInfo.source}:320k:${musicInfo.id}` })
   const mod = buildModule()
   await mod.runWindow()
@@ -284,7 +320,7 @@ test('预取按设置的音质逐级降级：先请求目标音质，失败才�
   stub.setting['player.playQuality'] = 'flac'
   stub.targetQuality = 'flac'
   stub.setting['player.cacheAheadCount'] = 1
-  stub.cachedKeys = new Set()
+  stub.cachedKeys = new Set(['lx:kg:flac:cur'])
   stub.resolveCalls = []
   stub.prefetched = []
   // 目标 flac 解析失败，320k 成功

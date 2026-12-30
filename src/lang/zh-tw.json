@@ -353,7 +353,6 @@
   "setting_basic_smart_cache": "智慧預快取（自動快取整首與後續歌曲）",
   "setting_basic_smart_cache_background_only": "僅在背景預取（鎖螢幕或切到背景時才快取後續歌曲，前景使用更快）",
   "setting_basic_cache_ahead_count": "預快取歌曲數",
-  "setting_basic_cache_ahead_count_off": "僅補全當前歌",
   "setting_basic_startup_push_play_detail_screen": "啟動後自動開啟播放詳情頁",
   "setting_basic_theme": "主題顏色",
   "setting_basic_theme_auto_theme": "跟隨系統亮、暗模式切換主題",

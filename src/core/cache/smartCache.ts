@@ -216,8 +216,16 @@ const isBackgroundOnly = () => settingState.setting['player.isSmartCacheBackgrou
 export const runWindow = async() => {
   try {
     const token = runToken
-    // 严格按用户设置的数量预取（0 表示关闭）
-    const count = Number(settingState.setting['player.cacheAheadCount'] ?? 10)
+    // 当前歌永远先完整缓存，再往后预取；播放中也补全当前曲，
+    // 这样切到下一首/上一首回来时可以直接命中整首缓存，不再重新取链。
+    const current = playerState.playMusicInfo.musicInfo
+    if (current) await prefetchOne(current, token)
+    if (token != runToken) return
+
+    // 严格按用户设置的数量预取后续歌曲。旧的“0=仅补全当前歌”选项已移除，
+    // 历史设置里如果还留着 0，按默认 10 首处理，避免升级后不再预取后续歌曲。
+    const configuredCount = Number(settingState.setting['player.cacheAheadCount'] ?? 10)
+    const count = Number.isFinite(configuredCount) && configuredCount > 0 ? configuredCount : 10
     if (isBackgroundOnly() && AppState.currentState === 'active') {
       userApiLog('smartcache skip', { reason: 'backgroundOnly', appState: AppState.currentState, count })
       return
@@ -236,9 +244,7 @@ export const runWindow = async() => {
 /** 当前曲整首补全（播放稳定后调用） */
 export const runCurrentFill = async() => {
   try {
-    if (isBackgroundOnly() && AppState.currentState === 'active') return
-    // 当前曲正在播放时交给 ExoPlayer 边存边播，避免和原生整首预取同时写同一个缓存键
-    if (playerState.isPlay) return
+    // 当前曲无论前台/后台、播放中/暂停都要补全：它是快进快退和切回上一首的基础。
     const token = runToken
     const current = playerState.playMusicInfo.musicInfo
     if (current) await prefetchOne(current, token)

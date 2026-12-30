@@ -16,7 +16,9 @@ const setCacheAheadCount = (count: CacheAheadCount) => {
 
 const useActive = (count: CacheAheadCount) => {
   const cacheAheadCount = useSettingValue('player.cacheAheadCount')
-  return cacheAheadCount == count
+  // 历史设置可能仍是已移除的 0（仅补全当前歌）；按新的默认值 10 显示。
+  const effective = cacheAheadCount == 0 ? 10 : cacheAheadCount
+  return effective == count
 }
 
 const Item = ({ id, name }: {
@@ -31,7 +33,6 @@ export default memo(() => {
   const t = useI18n()
   const list = useMemo(() => {
     return [
-      { id: 0, name: t('setting_basic_cache_ahead_count_off') },
       { id: 2, name: '2' },
       { id: 5, name: '5' },
       { id: 10, name: '10' },
