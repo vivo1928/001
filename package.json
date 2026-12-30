@@ -1,7 +1,7 @@
 {
   "name": "lx-music-mobile",
-  "version": "1.9.9",
-  "versionCode": 112,
+  "version": "1.9.4",
+  "versionCode": 113,
   "private": true,
   "scripts": {
     "postinstall": "node dependencies-patch.js",
