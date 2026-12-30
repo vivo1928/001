@@ -61,6 +61,9 @@ const BASE_DOWNLOAD_DIR = `${externalStorageDirectoryPath}/音乐下载`
 
 // 最大重试次数
 const MAX_RETRIES = 3
+// 下载文件本身失败（例如高音质链接 404/过期）时，允许继续向下的音质降级次数。
+// 不能只重试同一个 quality：同一失效链接重试多次仍然 404，用户会直接看到下载失败。
+const MAX_QUALITY_FALLBACKS = 8
 // 下载超时（毫秒）
 const DOWNLOAD_TIMEOUT = 60000
 // 连接超时（毫秒）
@@ -84,6 +87,7 @@ export interface DownloadTask {
   error?: string
   subDir?: string // 子目录名（歌单/专辑名）
   retryCount?: number // 当前重试次数
+  qualityFallbackCount?: number // 下载文件失败后已进行的音质降级次数
 }
 
 /** 下载进度回调 */
@@ -163,6 +167,7 @@ class DownloadManager {
       fileName,
       subDir,
       retryCount: 0,
+      qualityFallbackCount: 0,
     }
 
     this.queue.push(task)
@@ -262,6 +267,7 @@ class DownloadManager {
     task.progress = 0
     task.error = undefined
     task.retryCount = 0
+    task.qualityFallbackCount = 0
 
     void this.processQueue()
   }
@@ -429,6 +435,29 @@ class DownloadManager {
       console.error('[DownloadManager] download failed:', nextTask.id, errorMessage)
       nextTask.error = errorMessage
 
+      // 下载文件阶段失败（常见：高音质链接 404/过期）时，不要只重试同一个 quality，
+      // 直接把任务降到下一个可用音质，再重新取链、重新下载。
+      if (errorMessage !== 'cancelled' && !/^(获取下载链接失败|未获得存储权限)/.test(errorMessage)) {
+        const nextQuality = this.getNextLowerQuality(nextTask)
+        const fallbackCount = nextTask.qualityFallbackCount ?? 0
+        if (nextQuality && fallbackCount < MAX_QUALITY_FALLBACKS) {
+          const previousQuality = nextTask.quality
+          const path = this.getDownloadPath(nextTask.musicInfo, nextQuality, nextTask.subDir)
+          nextTask.quality = nextQuality
+          nextTask.filePath = path.filePath
+          nextTask.fileName = path.fileName
+          nextTask.qualityFallbackCount = fallbackCount + 1
+          nextTask.retryCount = 0
+          nextTask.error = undefined
+          nextTask.progress = 0
+          toast(`下载失败，已降级为 ${nextQuality}`)
+          console.log(`[DownloadManager] quality fallback ${previousQuality} -> ${nextQuality} for task ${nextTask.id}`)
+          await new Promise(resolve => setTimeout(resolve, 300))
+          nextTask.status = 'waiting'
+          return
+        }
+      }
+
       // 自动重试（最多 MAX_RETRIES 次）
       if (errorMessage !== 'cancelled' && (nextTask.retryCount ?? 0) < MAX_RETRIES) {
         nextTask.retryCount = (nextTask.retryCount ?? 0) + 1
@@ -455,6 +484,19 @@ class DownloadManager {
         void this.processQueue()
       }
     }
+  }
+
+  /**
+   * 下载文件失败后取下一个更低的音质，顺序以当前音乐源声明的音质为准。
+   * 不再额外猜固定档位，避免把只支持 128k 的音源降成 64k/32k。
+   */
+  private getNextLowerQuality(task: DownloadTask): LX.Quality | null {
+    const declared = buildQualityFallbackOrder(task.quality, task.musicInfo)
+    const declaredIndex = declared.indexOf(task.quality)
+    if (declaredIndex >= 0 && declaredIndex + 1 < declared.length) {
+      return declared[declaredIndex + 1] as LX.Quality
+    }
+    return null
   }
 
   /**

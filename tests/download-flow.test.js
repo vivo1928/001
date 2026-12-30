@@ -218,6 +218,37 @@ test('manager: 音源降级时按插件返回的真实音质改名并提示', as
   assert(state.toasts.some(x => x.includes('已降级为 128k')), '应提示实际降级音质')
 })
 
+test('manager: 下载文件 404 时继续降到下一个音质，而不是原音质重试到失败', async() => {
+  const state = buildState()
+  state.downloadImpl = async(url) => ({ statusCode: url.includes('/hires') ? 404 : 200 })
+  const DownloadManager = buildManager(state, {
+    '@/core/music/utils': {
+      handleGetOnlineMusicUrl: async({ quality }) => ({ url: `https://cdn.example/${quality}`, quality }),
+    },
+    '@/core/music/online': {
+      buildQualityFallbackOrder: (quality) => ({
+        hires: ['hires', 'flac', '320k', '128k'],
+        flac: ['flac', '320k', '128k'],
+      }[quality] ?? [quality]),
+    },
+  })
+  const dm = new DownloadManager()
+  const events = []
+  dm.on({ onComplete: (_id, ok) => events.push(ok) })
+
+  await withFastTimers(async() => {
+    dm.addToQueue(music('m1', 'A'), 'hires')
+    for (let i = 0; i < 8; i++) await flush(30)
+  })
+
+  assert(events.includes(true), '降到可用音质后应下载成功')
+  assert(state.downloads.some(x => x.url.endsWith('/hires')), '应先尝试原音质')
+  assert(state.downloads.some(x => x.url.endsWith('/flac')), '下载 404 后应继续尝试下一音质')
+  assert(state.downloads.some(x => x.path.endsWith('.flac.part')), '降级后应切换扩展名')
+  assert(state.toasts.some(x => x.includes('下载失败，已降级为 flac')), '应提示继续降级')
+  assert(state.moved.some(([, to]) => to.endsWith('.flac')), '最终应落盘为 flac 文件')
+})
+
 test('manager: 下载文件明显小于标称大小时警告', async() => {
   const state = buildState()
   state.sizeOverride = 3 * 1024 * 1024
